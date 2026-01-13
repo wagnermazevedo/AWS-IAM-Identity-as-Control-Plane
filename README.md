@@ -53,4 +53,131 @@ Day-to-day **identity security operations**, including:
 ---
 
 ## 🧱 **Repository Structure**
+AWS-Security-Scripts-IAM-Identity-Control-Plane/
+├─ 00_identity_scan.py
+├─ 01_identity_plan.py
+├─ 02_identity_remediate.py
+├─ lab_insecure_identity.py
+├─ requirements.txt
+├─ README.md
+├─ MANUAL.md
+├─ lib/
+│ ├─ aws.py
+│ ├─ cli.py
+│ ├─ identity_center.py
+│ ├─ io.py
+│ ├─ policy_eval.py
+│ └─ rules.py
+└─ outputs/
+└─ .gitkeep
 
+
+
+---
+
+## 🔧 **Prerequisites**
+
+- **Python 3.9+**
+- **AWS credentials configured** (CLI / profiles)
+
+### Recommended IAM Permissions
+
+**Scan**
+- `iam:List*`, `iam:Get*`
+- `iam:GenerateCredentialReport`
+- `iam:GetCredentialReport`
+- `iam:SimulatePrincipalPolicy`
+- `sts:GetCallerIdentity`
+
+**Optional**
+- Access Analyzer: `accessanalyzer:List*`
+- Identity Center: `sso-admin:List*`, `sso-admin:Describe*`
+
+**Remediation**
+- `iam:UpdateAccessKey`
+- `iam:DeleteLoginProfile`
+- `iam:PutUserPermissionsBoundary`
+- Optional: `accessanalyzer:CreateAnalyzer`
+
+---
+
+## 📦 **Install**
+
+```bash
+pip install -r requirements.txt
+export PYTHONPATH=$(pwd)
+
+🔁 Execution Contract
+1️⃣ Scan
+
+Collects inventory and produces findings.
+
+python 00_identity_scan.py \
+  --profile default \
+  --region us-east-1 \
+  --include-access-analyzer \
+  --include-identity-center \
+  --out outputs
+
+
+Output:
+
+outputs/identity_scan_<timestamp>.json
+
+2️⃣ Plan
+
+Transforms findings into proposed actions.
+
+python 01_identity_plan.py \
+  --scan-file outputs/identity_scan_<timestamp>.json \
+  --out outputs
+
+
+Output:
+
+outputs/identity_plan_<timestamp>.json
+
+3️⃣ Remediate
+
+Applies safe actions only, with guardrails.
+
+✅ Dry-Run (no changes applied)
+python 02_identity_remediate.py \
+  --plan-file outputs/identity_plan_<timestamp>.json \
+  --dry-run \
+  --out outputs
+
+✅ Apply safe actions
+python 02_identity_remediate.py \
+  --plan-file outputs/identity_plan_<timestamp>.json \
+  --out outputs
+
+🔐 Optional controls
+
+Create Access Analyzer → --allow-create-analyzer
+
+Attach permissions boundary → --boundary-policy-arn <ARN>
+
+🧪 Lab Mode (Validation Only)
+
+Creates intentionally insecure identities to validate detections.
+
+python lab_insecure_identity.py \
+  --profile default \
+  --attach-admin \
+  --create-breakglass \
+  --out outputs
+
+
+⚠️ LAB ONLY
+Always delete created users after testing.
+
+🛡️ Safety Guarantees
+
+Dry-run supported
+
+Max actions per run capped
+
+No destructive remediations by default
+
+High-impact changes require explicit opt-in
