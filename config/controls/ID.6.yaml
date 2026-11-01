@@ -1,0 +1,12 @@
+id: ID.6
+title: "Role sem uso há mais de unused_days"
+decision: AUTO
+action: role_quarantine
+severity: MEDIUM
+params:
+  # Padrão 90 dias. Só para a gravação do episódio: 0 (toda role do lab nunca usada aparece).
+  # Depois da gravação, volte para 90.
+  unused_days: 90
+note: "Quarentena reversível: anexa a AWSDenyAll e a tag quarantined-by. A role não é apagada. O 99 --destroy desfaz."
+mitre:
+  - T1078.004  # Valid Accounts: Cloud Accounts

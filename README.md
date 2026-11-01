@@ -1,15 +1,13 @@
-# **IAM & Identity as Control Plane**
-### *AWS Security Scripts*
+# AWS IAM & Identity as Control Plane
 
-A **practical, auditable framework** to manage AWS identity hygiene using a strict  
-**scan → plan → remediate** execution model.
+<p align="center">
+  <a href="#-português">Português</a> •
+  <a href="#-english">English</a>
+</p>
 
-This repository treats **IAM & Identity** as a **Control Plane**, producing:
-- **Versioned outputs**
-- **Deterministic plans**
-- **Guarded remediations**
-
-It is designed for **real-world identity governance**, not academic checks.
+<p align="center">
+  <img src="docs/topologia.svg" alt="Topologia do IAM & Identity as Control Plane" width="900">
+</p>
 
 ---
 
@@ -57,171 +55,319 @@ The same command works the first time and for later updates. `--ff-only` never m
 
 ---
 
-## 🎯 **What This Project Covers**
+## 🇧🇷 Português
 
-Day-to-day **identity security operations**, including:
+No episódio anterior, a gente cifrou o dado e colocou a chave sob controle. Ficou uma pergunta no ar: **quem pode pedir para a chave decifrar?** Isso é identidade. E no episódio 3, quando as SCPs viraram o teto da organização, os permission sets ficaram para depois. Chegou a hora.
 
-- **Identity lifecycle**
-  - Creation age
-  - Inactivity (console & access keys)
-- **Credential hygiene**
-  - Password rotation
-  - Access key rotation & unused keys
-- **Privilege risk**
-  - Admin-like permissions
-  - Create/Delete capabilities
-  - Permission modification
-  - `iam:PassRole` escalation paths
-- **MFA enforcement**
-  - Root account
-  - Console-enabled IAM users
-- **Permissions Boundaries**
-  - Users and roles
-  - High-privilege coverage
-- **Break-glass posture**
-  - Existence
-  - MFA
-  - Access keys
-  - Boundaries
-- **IAM Access Analyzer**
-  - Analyzer presence
-  - External access findings
-- **IAM Identity Center (SSO)**
-  - Admin-like permission sets
-  - Blast radius across accounts
+O problema mais comum de identidade na AWS não é falta de permissão. É **sobra**. O AdministratorAccess dado "só para resolver rápido", a role que ninguém usa há meses e continua lá, a trust policy que confia em quem não devia. Um anel para a todos governar, e ninguém quer devolver.
 
-> ⚠️ **Important note**  
-> Effective permissions in AWS depend on **SCPs, permission boundaries, conditions, session policies, and resource policies**.  
-> This framework uses **strong indicators + IAM Policy Simulation** to provide an **operationally accurate posture**.
+> **Privilégio que ninguém usa é só risco esperando a vez.**
 
----
+Este repositório resolve isso com o mesmo contrato de sempre, scan, plan e remediate, para usuários e roles do IAM, permission sets do IAM Identity Center, IAM Access Analyzer e a política de senha da conta.
 
-## 🧱 **Repository Structure**
-AWS-Security-Scripts-IAM-Identity-Control-Plane/
-├─ 00_identity_scan.py
-├─ 01_identity_plan.py
-├─ 02_identity_remediate.py
-├─ lab_insecure_identity.py
-├─ requirements.txt
-├─ README.md
-├─ MANUAL.md
-├─ lib/
-│ ├─ aws.py
-│ ├─ cli.py
-│ ├─ identity_center.py
-│ ├─ io.py
-│ ├─ policy_eval.py
-│ └─ rules.py
-└─ outputs/
-└─ .gitkeep
+### O que você vai aprender aqui
 
+- Responder às **três perguntas** de identidade: quem tem o anel, quem ainda usa e quem vigia.
+- Entender o que é **CIEM** sem sigla: medir a distância entre o que a identidade **pode** e o que ela **usa**, e fechar essa distância.
+- Ver como a AWS decide uma permissão: a política de identidade diz o que pode, o **permissions boundary** é o limite da role e a **SCP** é o teto da conta. As três precisam dizer sim, e um Deny explícito vence tudo.
+- Colocar uma role esquecida em **quarentena reversível**, sem apagar nada.
+- Por que tirar privilégio de alguém é sempre **MANUAL**.
 
+### A história em três perguntas
 
----
+| Pergunta | O que é | Controles |
+|---|---|---|
+| **Quem tem o anel?** | Privilégio demais: AdministratorAccess e `*:*` em usuários, roles e permission sets, e permissão anexada direto na pessoa | ID.3 (o Boromir) e ID.5 (a Sociedade do Anel) |
+| **Quem ainda usa?** | A role esquecida, que ninguém usa mas que continua com acesso | ID.6 (o Gollum) |
+| **Quem vigia?** | IAM Access Analyzer, política de senha, MFA, permissions boundary e trust policy | ID.1, ID.2, ID.4 (o Sam), ID.7 (o Gandalf na ponte) e ID.8 (o Saruman) |
 
-## 🔧 **Prerequisites**
+### Usuário IAM ou Identity Center?
 
-- **Python 3.9+**
-- **AWS credentials configured** (CLI / profiles)
+Regra prática: **pessoa entra pelo IAM Identity Center** (com MFA, sessão curta e permission set), e **serviço usa role**. Usuário IAM com senha de console e chave de acesso é o caminho mais curto para o próximo episódio, o de credenciais vazadas. Os controles ID.4 e ID.5 existem para os usuários IAM que ainda sobram.
 
-### Recommended IAM Permissions
+### Os controles deste episódio
 
-**Scan**
-- `iam:List*`, `iam:Get*`
-- `iam:GenerateCredentialReport`
-- `iam:GetCredentialReport`
-- `iam:SimulatePrincipalPolicy`
-- `sts:GetCallerIdentity`
+Os IDs são `ID.x` para não colidir com os `IAM.x` do Security Hub (a coluna da direita mostra o equivalente, quando existe).
 
-**Optional**
-- Access Analyzer: `accessanalyzer:List*`
-- Identity Center: `sso-admin:List*`, `sso-admin:Describe*`
+| Controle | O que verifica | Decisão | Ação / Security Hub |
+|---|---|---|---|
+| ID.1 | IAM Access Analyzer de acesso externo habilitado na região | AUTO | Cria o analyzer `id-control-plane-analyzer` (gratuito) / IAM.28 |
+| ID.2 | Política de senha forte na conta | AUTO | `UpdateAccountPasswordPolicy`, sem nunca afrouxar o que já era mais rígido / IAM.7 |
+| ID.3 | Usuário, role ou permission set com `AdministratorAccess` ou `*:*` | MANUAL | Runbook: trocar por política de menor privilégio / IAM.1 |
+| ID.4 | Usuário com senha de console e sem MFA | MANUAL | Runbook: habilitar MFA ou migrar para o Identity Center / IAM.5 |
+| ID.5 | Usuário com políticas anexadas direto, em vez de grupo | MANUAL | Runbook: mover para grupo ou permission set / IAM.2 |
+| ID.6 | Role sem uso há mais de `unused_days` (padrão 90) | AUTO | Quarentena: anexa a `AWSDenyAll` e a tag `quarantined-by` (reversível) |
+| ID.7 | Role do escopo sem permissions boundary | AUTO | Anexa o boundary `id-control-plane-boundary`, criado pelo módulo com a tag `ManagedBy` |
+| ID.8 | Trust policy com `Principal "*"` ou conta externa sem `sts:ExternalId` | MANUAL | Runbook: restringir o principal e exigir ExternalId |
 
-**Remediation**
-- `iam:UpdateAccessKey`
-- `iam:DeleteLoginProfile`
-- `iam:PutUserPermissionsBoundary`
-- Optional: `accessanalyzer:CreateAnalyzer`
+**Por que tirar privilégio é MANUAL?** Porque quebrar o acesso de alguém em produção é pior do que o risco por mais um dia. O módulo mostra quem tem o anel, com o caminho (direto, inline ou pelo grupo), e você decide com o dono. Para descobrir o que a identidade realmente usa, o IAM tem o **último acesso por serviço** (Access Advisor), gratuito, no console de cada usuário e role.
 
----
+**O que o boundary corta.** O `id-control-plane-boundary` deixa tudo até o teto, menos três famílias de ação, mesmo que a política da role peça: escalada de privilégio (`iam:CreateUser`, `iam:CreateAccessKey`, `iam:Attach*Policy`, `iam:Put*Policy`, `iam:CreatePolicyVersion`, `iam:UpdateAssumeRolePolicy`, mexer em boundary), o reino (`organizations:*`, `account:*`) e o apagamento de provas (`cloudtrail:StopLogging`, `guardduty:DeleteDetector`, `config:StopConfigurationRecorder` e afins). O boundary não dá permissão nenhuma sozinho: a role continua precisando da própria política.
 
-## 📦 **Install**
+**Permission sets.** O ID.3 lê os permission sets do IAM Identity Center (só leitura), se o scan rodar na conta de gerenciamento ou na administradora delegada, na região do Identity Center. Em outra conta, a lista simplesmente vem vazia. Os permission sets que o Control Tower cria (`AWSAdministratorAccess`, `AWSPowerUserAccess` e afins) são **só reportados, nunca alterados**: mesma regra das SCPs do Control Tower no episódio 3.
+
+### Como funciona: scan, plan e remediate
+
+1. **Scan, que só olha.** Lista usuários e roles com as tags, separa os do escopo e só abre os detalhes (políticas, MFA, último uso, trust policy) de quem está nele. Identidade de produção só entra na contagem de "fora do escopo". Os controles de conta (ID.1 e ID.2) valem para a conta inteira, como o S3.1 do episódio 2.
+2. **Plan, que só decide.** Cruza cada item com o `config/identity_map.yaml` e os arquivos de `config/controls/`, e escreve um plano: `AUTO`, `MANUAL` (com motivo e runbook), `EXCEPTION` ou `NO_ACTION`, com o preview do antes e do depois de cada role.
+3. **Remediate, que age com cuidado.** Por padrão roda em dry-run. No modo apply, lê cada identidade ao vivo de novo, confere escopo e exceção, corrige e confere outra vez no final (`VERIFIED`).
+
+> **A regra de ouro:** nada é apagado. O módulo nunca apaga usuário, role nem política. A quarentena é uma política anexada e uma tag, e sai com dois comandos.
+
+**As travas de segurança do próprio módulo:**
+- **Escopo por tag.** Por padrão, só usuários e roles com `id-lab=true` (`targets` no mapa). Para olhar a conta inteira, troque para `mode: all`, conscientemente, e leia o dry-run antes de qualquer apply.
+- **Exceção com dono.** Uma identidade com a tag `id-exception` (o motivo) e `exception-owner` (o responsável) vira `EXCEPTION`. Sem dono, volta para `MANUAL`.
+- **Tags conferidas ao vivo.** Se alguém tirar a tag do escopo, ou colocar a de exceção, entre o plan e o apply, o remediate recusa (`REFUSED`).
+- **Roles da AWS ficam de fora.** Service-linked roles e as roles `AWSReservedSSO_*` do Identity Center nem entram no scan. As roles do Control Tower, do Organizations e do StackSets (`AWSControlTower*`, `aws-controltower-*`, `OrganizationAccountAccessRole`, `stacksets-exec-*`) nunca vão para quarentena nem ganham boundary, nem com `mode: all`.
+- **O boundary de cada um.** O ID.7 só usa a `id-control-plane-boundary` se ela tiver a tag `ManagedBy=aws-iam-identity-control-plane`. Se existir uma policy com esse nome e outro dono, ele para e pede revisão.
+- **Senha que só endurece.** O ID.2 nunca afrouxa: se a conta já exigia 20 caracteres, continua exigindo 20.
+- **Plano da conta certa.** O remediate recusa um plano gerado em outra conta ou em outra região.
+
+### Mão na massa no AWS CloudShell
+
+Todos os comandos rodam a partir do seu `$HOME`, numa **conta de testes**, em `us-east-1`.
+
+**1. Clone e instale**
 
 ```bash
-pip install -r requirements.txt
-export PYTHONPATH=$(pwd)
+cd ~
+git clone https://github.com/wagnermazevedo/AWS-IAM-Identity-as-Control-Plane.git
+pip3 install --user -r ~/AWS-IAM-Identity-as-Control-Plane/requirements.txt
+```
 
-🔁 Execution Contract
-1️⃣ Scan
+**2. Monte a Terra-média**
 
-Collects inventory and produces findings.
+```bash
+cd ~
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/99_iam_lab_setup.py --region us-east-1
+```
 
-python 00_identity_scan.py \
-  --profile default \
-  --region us-east-1 \
-  --include-access-analyzer \
-  --include-identity-center \
-  --out outputs
+Digite `LAB` para confirmar. O script 99 guarda a política de senha atual da conta (para o `--destroy` restaurar) e sobe a stack `id-control-plane-lab` (o CloudFormation está em `lab_insecure/identity-lab.yaml`), com tudo marcado com `id-lab=true`:
 
+| Identidade | O problema | Controle |
+|---|---|---|
+| Role `id-lab-boromir` | `AdministratorAccess` "só para resolver rápido", assumível só pela própria conta | ID.3 |
+| Usuário `id-lab-merry` | Política gerenciada anexada direto no usuário (sem senha e sem chave) | ID.5 |
+| Role `id-lab-gollum` | Ninguém usa | ID.6 |
+| Role `id-lab-pippin` | Sem permissions boundary, com uma política curiosa (`iam:CreateUser` em `user/id-lab-*`) | ID.7 |
+| Role `id-lab-legolas` | `AdministratorAccess` com `id-exception` e `exception-owner=identity-team` | EXCEPTION |
 
-Output:
+Para o lab não virar um risco de verdade, todas as identidades menos o Pippin nascem com o boundary `id-lab-boundary`, que só deixa ler IAM. O Boromir e o Legolas **têm** AdministratorAccess na política (é o que o ID.3 enxerga), mas não conseguem fazer nada de admin.
 
-outputs/identity_scan_<timestamp>.json
+Ficam de fora do lab, e são cobertos só pelos testes offline: o **ID.4**, porque criar um usuário com senha de console seria um risco real, e o **ID.8**, porque exigiria outra conta.
 
-2️⃣ Plan
+Depois de criar, o 99 assume o Boromir, o Pippin e o Legolas uma vez, para eles ganharem "último uso". O Gollum fica parado. O IAM pode levar algumas horas para mostrar o último uso, então **rode o 99 bem antes de gravar** ou de testar o ID.6. Para só ver o estado, sem mudar nada:
 
-Transforms findings into proposed actions.
+```bash
+cd ~
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/99_iam_lab_setup.py --region us-east-1 --list
+```
 
-python 01_identity_plan.py \
-  --scan-file outputs/identity_scan_<timestamp>.json \
-  --out outputs
+**3. Scan**
 
+```bash
+cd ~
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/00_iam_scan.py --region us-east-1
+```
 
-Output:
+Com o padrão de 90 dias, o Gollum recém-criado ainda não conta como esquecido. Para ver o ID.6 na hora, troque `unused_days` para `0` em `config/controls/ID.6.yaml` (com `0`, toda role do lab que ainda não aparece como usada cai no ID.6). **Depois, volte para 90.**
 
-outputs/identity_plan_<timestamp>.json
+**4. Plan**
 
-3️⃣ Remediate
+```bash
+cd ~
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/01_iam_plan.py
+```
 
-Applies safe actions only, with guardrails.
+O plan pega sozinho o scan mais recente e grava `outputs/remediation_plan.yaml`.
 
-✅ Dry-Run (no changes applied)
-python 02_identity_remediate.py \
-  --plan-file outputs/identity_plan_<timestamp>.json \
-  --dry-run \
-  --out outputs
+**5. Remediate: primeiro dry-run, depois apply**
 
-✅ Apply safe actions
-python 02_identity_remediate.py \
-  --plan-file outputs/identity_plan_<timestamp>.json \
-  --out outputs
+```bash
+cd ~
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/02_iam_remediate.py --region us-east-1 --mode dry-run
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/02_iam_remediate.py --region us-east-1 --mode apply
+```
 
-🔐 Optional controls
+No apply: o analyzer é criado, a política de senha fica forte, o Gollum vai para a quarentena e o Pippin ganha o boundary. Tudo `VERIFIED`. O Boromir, o Merry e o Legolas ficam como `MANUAL` e `EXCEPTION`, com o motivo.
 
-Create Access Analyzer → --allow-create-analyzer
+**6. "Você não vai passar!" (script 03, só leitura)**
 
-Attach permissions boundary → --boundary-policy-arn <ARN>
+```bash
+cd ~
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/03_iam_boundary_check.py --region us-east-1 --role id-lab-pippin
+```
 
-🧪 Lab Mode (Validation Only)
+O script pergunta ao IAM Policy Simulator se a role consegue criar usuário, criar chave, anexar política, parar o CloudTrail ou sair da organização. Rode antes e depois do apply: a política do Pippin continua pedindo `iam:CreateUser`, e o boundary corta. O simulador considera a política e o boundary da role, mas não a SCP.
 
-Creates intentionally insecure identities to validate detections.
+**7. A evidência**
 
-python lab_insecure_identity.py \
-  --profile default \
-  --attach-admin \
-  --create-breakglass \
-  --out outputs
+```bash
+cd ~
+cat "$(ls -td ~/AWS-IAM-Identity-as-Control-Plane/outputs/2*/ | head -1)summary.md"
+```
 
+**8. Desmonte**
 
-⚠️ LAB ONLY
-Always delete created users after testing.
+```bash
+cd ~
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/99_iam_lab_setup.py --region us-east-1 --destroy
+```
 
-🛡️ Safety Guarantees
+O `--destroy` tira a quarentena e o boundary do módulo das roles do lab, apaga a stack, apaga a `id-control-plane-boundary` (só se ela tiver a tag `ManagedBy` e ninguém mais usar) e **restaura a política de senha** que a conta tinha antes do primeiro 99. O analyzer `id-control-plane-analyzer` fica, porque é gratuito e útil; o comando para apagar aparece na tela.
 
-Dry-run supported
+### Rodando com o orquestrador do template
 
-Max actions per run capped
+O `test-control-plane.sh` é o mesmo orquestrador da série:
 
-No destructive remediations by default
+```bash
+cd ~
+bash ~/AWS-IAM-Identity-as-Control-Plane/test-control-plane.sh AWS-IAM-Identity-as-Control-Plane
+```
 
-High-impact changes require explicit opt-in
+### Quer adicionar um controle novo?
+
+O caminho é sempre o mesmo, em cinco passos (o ID.7 é um bom modelo):
+
+1. **Declare o controle.** Crie `config/controls/ID.N.yaml` com `id`, `title`, `decision` e, se for AUTO, a `action` e os `params`. O `include` do mapa já lê o arquivo novo. Só com esse arquivo, o scan já avisa `ERROR NO_CHECK`, porque falta o próximo passo.
+2. **Ensine o scanner.** Em `scanner/checks.py`, uma função `check_...` que devolve `(status, estado)`, registrada em `CHECKS` com o tipo (`user`, `role`, `permissionset`, `account` ou `principal`), e uma linha em `EXPECTED`.
+3. **Escreva a correção.** Se for AUTO, crie `remediate/<acao>.py`, sempre respeitando o dry-run, e registre no `REGISTRY` do `remediate/__init__.py`. O `remediate/engine.py` cuida do resto: escopo, exceção, NOOP e `VERIFIED`.
+4. **Laboratório.** Uma identidade com o problema, e a tag `id-lab`, no `lab_insecure/identity-lab.yaml`.
+5. **Testes.** O cenário no `tests/fakes.py` e um teste no `tests/test_control_plane.py`. Rode os testes e o ciclo.
+
+### O que fica salvo em cada execução
+
+Cada execução cria uma pasta nova dentro de `outputs/`, com a data e a hora no nome, e nada é sobrescrito:
+
+- **YAML** (`identity_scan_export.yaml`): a entrada do plan.
+- **JSON** (`identity_scan_export.json`): a fonte da verdade.
+- **CSV** (`identity_scan_export.csv`): pronto para o Amazon Athena (sai mascarado; para valores reais, `--no-mask`).
+- **Markdown** (`summary.md`): o resumo, com a linha de escopo.
+
+O plano fica em `outputs/remediation_plan.yaml`. O remediate grava `identity_remediation_results.json`, `.csv` e o `summary.md` numa pasta nova, com cada mudança feita (`changes`), inclusive a política de senha de antes. Se o auditor perguntar quem tinha o quê, o que mudou e o que ficou para revisão humana, a resposta está ali.
+
+### Gravando ou compartilhando a tela? Modo gravação
+
+O modo gravação vem **ligado por padrão**. No terminal, no `summary.md` e nos CSVs, o número da conta, ARNs, IDs e nomes de identidades fora do laboratório viram apelidos estáveis. Os nomes do laboratório (`id-lab-…` e `id-control-plane…`) continuam legíveis.
+
+- Os arquivos **YAML e JSON continuam com os valores reais**, porque o plan e o remediate precisam deles. Não abra esses arquivos na gravação.
+- Para ver tudo real no terminal, acrescente `--no-mask` ou use `SCP_MASK=0`.
+- Os apelidos saem de uma chave local, `outputs/.mask-key`, que já está no `.gitignore`: **nunca** faça commit dela.
+- O canto do console da AWS mostra o seu usuário: corte na edição.
+
+### Permissões necessárias
+
+- **Scan:** `iam:ListUsers`, `iam:ListUserTags`, `iam:ListAttachedUserPolicies`, `iam:ListUserPolicies`, `iam:GetUserPolicy`, `iam:ListGroupsForUser`, `iam:ListAttachedGroupPolicies`, `iam:ListGroupPolicies`, `iam:GetGroupPolicy`, `iam:GetLoginProfile`, `iam:ListMFADevices`, `iam:ListRoles`, `iam:ListRoleTags`, `iam:GetRole`, `iam:ListAttachedRolePolicies`, `iam:ListRolePolicies`, `iam:GetRolePolicy`, `iam:GetPolicy`, `iam:GetPolicyVersion`, `iam:GetAccountPasswordPolicy`, `access-analyzer:ListAnalyzers`, `sso:ListInstances`, `sso:ListPermissionSets`, `sso:DescribePermissionSet`, `sso:ListTagsForResource`, `sso:ListManagedPoliciesInPermissionSet`, `sso:GetInlinePolicyForPermissionSet` e `sts:GetCallerIdentity`.
+- **Apply:** além das de scan, `access-analyzer:CreateAnalyzer`, `access-analyzer:TagResource`, `iam:CreateServiceLinkedRole` (o analyzer usa uma), `iam:UpdateAccountPasswordPolicy`, `iam:AttachRolePolicy`, `iam:TagRole`, `iam:CreatePolicy`, `iam:TagPolicy`, `iam:ListPolicyTags` e `iam:PutRolePermissionsBoundary`.
+- **Script 03:** `iam:GetRole` e `iam:SimulatePrincipalPolicy`.
+- **Laboratório:** `cloudformation:*` na stack do lab, a criação e a exclusão das roles, do usuário e da policy dela, `sts:AssumeRole` nas roles do lab, `iam:DetachRolePolicy`, `iam:UntagRole`, `iam:DeleteRolePermissionsBoundary`, `iam:ListPolicyVersions`, `iam:DeletePolicy` e `iam:DeleteAccountPasswordPolicy`.
+
+### Quanto custa
+
+**Zero.** IAM, IAM Identity Center e o Access Analyzer de **acesso externo** são gratuitos. O Access Analyzer de **acesso não utilizado** é pago (por identidade analisada por mês), por isso fica de fora do módulo e entra só como sugestão: ele faz em escala o que o ID.6 faz no lab.
+
+### Testes
+
+```bash
+cd ~
+python3 -m unittest discover -s ~/AWS-IAM-Identity-as-Control-Plane/tests -v
+```
+
+Os testes rodam numa conta simulada, sem AWS, e validam cada chamada contra o modelo oficial da API do botocore. Eles cobrem o scan do laboratório sem escrita, as identidades de produção e as roles da AWS fora do escopo, os permission sets (inclusive os do Control Tower, só reportados), a conta sem Identity Center, as decisões do plano, a exceção sem dono, o dry-run sem nenhuma escrita, o apply seguido de um scan com PASS, a segunda rodada sem nada a fazer, o `unused_days: 0`, a senha que nunca afrouxa, o boundary de outro dono, a identidade que saiu do escopo, as roles protegidas com `mode: all`, o plano de outra conta, o script 03, o setup, o `--list` e o `--destroy` do laboratório e o modo gravação. O ID.4 (Frodo, com senha e sem MFA) e o ID.8 (Saruman, com trust para outra conta) só existem aqui.
+
+### Onde fica cada coisa
+
+```text
+AWS-IAM-Identity-as-Control-Plane/
+├── test-control-plane.sh              # Orquestrador de testes do template
+├── scripts/
+│   ├── 00_iam_scan.py                 # Olha
+│   ├── 01_iam_plan.py                 # Decide
+│   ├── 02_iam_remediate.py            # Age
+│   ├── 03_iam_boundary_check.py       # "Você não vai passar!" (só leitura)
+│   └── 99_iam_lab_setup.py            # Monta, lista (--list) e desmonta o laboratório
+├── config/
+│   ├── identity_map.yaml              # O cérebro: escopo, exceções e include
+│   └── controls/ID.1.yaml … ID.8.yaml # Um arquivo por controle
+├── scanner/
+│   ├── inventory.py                   # Lista e lê usuários, roles e permission sets (só leitura)
+│   └── checks.py                      # Avalia ID.1 a ID.8
+├── remediate/                         # engine.py (o passo a passo) e uma correção pequena por ação
+├── lab_insecure/identity-lab.yaml     # CloudFormation da Terra-média
+├── lib/                               # Clientes AWS, saídas, políticas, escopo, leitor do mapa e mask.py
+├── tests/                             # Testes offline
+├── outputs/                           # Saídas de cada execução
+└── docs/                              # Arquitetura, controles, topologia e o desafio ID.9
+```
+
+### Desafio da semana
+
+Escreva o **ID.9: usuário sem login há 90 dias**, com a senha de console desativada (reversível: o usuário continua existindo e a senha pode voltar). O passo a passo está em [docs/desafio-id9.md](docs/desafio-id9.md). Mande um pull request: os melhores aparecem no próximo episódio. E no final, não esqueça do `--destroy`.
+
+### Próximo episódio
+
+A identidade está sob controle. Mas e se a chave dela vazar? No episódio 6, **Credentials & Exposure Control Plane**: chaves vazadas, credenciais expostas e o que fazer nos primeiros minutos. Saímos da Terra-média e vamos para uma galáxia muito, muito distante.
+
+---
+
+## 🇺🇸 English
+
+In the previous episode we encrypted the data and put the key under control. One question was left open: **who can ask the key to decrypt?** That is identity. And back in episode 3, when SCPs became the organization's ceiling, permission sets were left for later. This is later.
+
+The most common identity problem on AWS is not missing permissions. It is **too many**: the AdministratorAccess granted "just to fix it quickly", the role nobody has used in months, the trust policy that trusts the wrong party.
+
+> **Privilege nobody uses is just risk waiting for its turn.**
+
+### Controls
+
+IDs are `ID.x` so they never collide with Security Hub's `IAM.x`.
+
+| Control | What it checks | Decision | Action / Security Hub |
+|---|---|---|---|
+| ID.1 | IAM Access Analyzer (external access) enabled in the region | AUTO | Creates the free analyzer `id-control-plane-analyzer` / IAM.28 |
+| ID.2 | Strong account password policy | AUTO | `UpdateAccountPasswordPolicy`, never loosening a stricter setting / IAM.7 |
+| ID.3 | User, role or permission set with `AdministratorAccess` or `*:*` | MANUAL | Runbook: least privilege / IAM.1 |
+| ID.4 | User with a console password and no MFA | MANUAL | Runbook: enable MFA or move to Identity Center / IAM.5 |
+| ID.5 | User with policies attached directly instead of via a group | MANUAL | Runbook: move to a group or permission set / IAM.2 |
+| ID.6 | Role unused for more than `unused_days` (default 90) | AUTO | Reversible quarantine: attaches `AWSDenyAll` plus a `quarantined-by` tag |
+| ID.7 | In-scope role without a permissions boundary | AUTO | Attaches `id-control-plane-boundary`, created by the module with the `ManagedBy` tag |
+| ID.8 | Trust policy with `Principal "*"` or an external account without `sts:ExternalId` | MANUAL | Runbook: restrict the principal and require an ExternalId |
+
+Removing privilege is always MANUAL: breaking someone's access in production is worse than one more day of risk. Permission sets are read-only; the ones Control Tower creates are only reported, never changed.
+
+### Safety rails
+
+Tag-based scope (`id-lab=true` by default), exceptions with an owner, live re-check of tags before every change, AWS-managed roles (service-linked, `AWSReservedSSO_*`) excluded, Control Tower / Organizations / StackSets roles never quarantined, the boundary reused only if it carries the module's tag, the password policy never weakened, and the remediate refuses a plan from another account or region. **Nothing is ever deleted.**
+
+### Quick start (AWS CloudShell, test account)
+
+```bash
+cd ~
+git clone https://github.com/wagnermazevedo/AWS-IAM-Identity-as-Control-Plane.git
+pip3 install --user -r ~/AWS-IAM-Identity-as-Control-Plane/requirements.txt
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/99_iam_lab_setup.py --region us-east-1
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/00_iam_scan.py --region us-east-1
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/01_iam_plan.py
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/02_iam_remediate.py --region us-east-1 --mode dry-run
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/02_iam_remediate.py --region us-east-1 --mode apply
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/03_iam_boundary_check.py --region us-east-1 --role id-lab-pippin
+python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/99_iam_lab_setup.py --region us-east-1 --destroy
+```
+
+The lab (stack `id-control-plane-lab`) creates five Middle-earth identities, all tagged `id-lab=true`. ID.4 and ID.8 are covered only by the offline tests. Run the 99 a few hours before testing ID.6: IAM takes a while to show a role's last use. To see ID.6 right away, set `unused_days: 0` in `config/controls/ID.6.yaml`, then set it back to 90. `--destroy` lifts the quarantine, removes the module's boundary, deletes the stack and restores the password policy the account had before.
+
+### Recording mode
+
+On by default: the terminal, `summary.md` and CSV files mask account numbers, ARNs and names outside the lab. YAML and JSON keep the real values. Use `--no-mask` or `SCP_MASK=0` to turn it off. Never commit `outputs/.mask-key`.
+
+### Costs
+
+Zero. IAM, IAM Identity Center and the external access analyzer are free. The unused access analyzer is paid, so it is only mentioned as a suggestion.
+
+### Outputs and tests
+
+Every run writes a new timestamped folder under `outputs/` (YAML, JSON, CSV for Athena, and `summary.md`). Tests run offline against a simulated account: `python3 -m unittest discover -s ~/AWS-IAM-Identity-as-Control-Plane/tests -v`.
+
+### Weekly challenge
+
+Write **ID.9: user with no console login for 90 days**, disabling the console password (reversible). See [docs/desafio-id9.md](docs/desafio-id9.md).

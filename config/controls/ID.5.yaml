@@ -1,0 +1,9 @@
+id: ID.5
+title: "Usuário com políticas anexadas direto, em vez de grupo"
+decision: MANUAL
+securityhub_id: IAM.2
+severity: LOW
+reason: "Mover para grupo ou permission set muda quem mais recebe a permissão; precisa de alguém que conheça a equipe"
+runbook: "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_groups_manage_add-remove-users.html"
+mitre:
+  - T1098      # Account Manipulation

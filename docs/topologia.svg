@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 760" width="1100" height="760" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>AWS IAM &amp; Identity as Control Plane: a topologia</title>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/></marker></defs>
+<rect x="0" y="0" width="1100" height="760" rx="16" fill="#ffffff"/>
+<text x="32" y="44" font-size="22" font-weight="700" fill="#111827">AWS IAM &amp; Identity as Control Plane: a topologia</text>
+<text x="32" y="70" font-size="14" fill="#4b5563">Três perguntas: quem tem o anel? Quem ainda usa? Quem vigia? Só nas identidades com a tag id-lab=true</text>
+<rect x="32" y="92" width="1036" height="76" rx="10" fill="#f4f0fd" stroke="#7b5cd6" stroke-width="1.6"/>
+<text x="46" y="116" font-size="14.5" font-weight="700" fill="#3d2a7a">AWS CloudShell  ·  conta de testes  ·  sempre a partir do $HOME (cd ~)</text>
+<text x="46" y="138" font-size="12" fill="#374151" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/00_iam_scan.py --region us-east-1</text>
+<text x="46" y="156" font-size="12.5" fill="#374151">01 sem argumentos (acha o scan mais recente)  ·  02 --region us-east-1 --mode dry-run | apply  ·  03 --role id-lab-pippin  ·  99 --destroy</text>
+<path d="M550,168 L550,200" fill="none" stroke="#4b5563" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="32" y="200" width="1036" height="170" rx="14" fill="#eef4ff" fill-opacity="0.45" stroke="#3b6fd8" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="48" y="224" font-size="13" font-weight="700" fill="#1e3a7a" letter-spacing="0.4">REPOSITÓRIO  ·  AWS-IAM-Identity-as-Control-Plane</text>
+<g font-size="12.5" fill="#374151">
+<rect x="56" y="238" width="180" height="112" rx="10" fill="#fff6e5" stroke="#d18a14" stroke-width="1.6"/>
+<text x="70" y="262" font-size="14.5" font-weight="700" fill="#6b4405">99 · Terra-média</text>
+<text x="70" y="284">stack id-control-plane-lab</text><text x="70" y="302">guarda a senha de antes</text><text x="70" y="320">"aquece" as roles</text><text x="70" y="338">menos o Gollum</text>
+<rect x="256" y="238" width="180" height="112" rx="10" fill="#e8f5ee" stroke="#2e9e62" stroke-width="1.6"/>
+<text x="270" y="262" font-size="14.5" font-weight="700" fill="#14532d">00 · Scan</text>
+<text x="270" y="284">só leitura</text><text x="270" y="302">detalhes só de quem</text><text x="270" y="320">está no escopo</text><text x="270" y="338">ID.1 a ID.8</text>
+<rect x="456" y="238" width="180" height="112" rx="10" fill="#e8f5ee" stroke="#2e9e62" stroke-width="1.6"/>
+<text x="470" y="262" font-size="14.5" font-weight="700" fill="#14532d">01 · Plan</text>
+<text x="470" y="284">identity_map.yaml</text><text x="470" y="302">+ controls/ID.N.yaml</text><text x="470" y="320">AUTO · MANUAL</text><text x="470" y="338">EXCEPTION · NO_ACTION</text>
+<rect x="656" y="238" width="180" height="112" rx="10" fill="#e8f5ee" stroke="#2e9e62" stroke-width="1.6"/>
+<text x="670" y="262" font-size="14.5" font-weight="700" fill="#14532d">02 · Remediate</text>
+<text x="670" y="284">dry-run por padrão</text><text x="670" y="302">tags ao vivo, NOOP</text><text x="670" y="320">VERIFIED</text><text x="670" y="338">nada é apagado</text>
+<rect x="856" y="238" width="188" height="112" rx="10" fill="#fdecec" stroke="#c0392b" stroke-width="1.6"/>
+<text x="870" y="262" font-size="14.5" font-weight="700" fill="#7f1d1d">03 · Boundary check</text>
+<text x="870" y="284">Policy Simulator</text><text x="870" y="302">"Você não vai passar!"</text><text x="870" y="320">antes e depois</text><text x="870" y="338">do apply</text>
+</g>
+<path d="M236,294 L256,294" stroke="#4b5563" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M436,294 L456,294" stroke="#4b5563" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M636,294 L656,294" stroke="#4b5563" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M550,370 L550,400" fill="none" stroke="#4b5563" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="32" y="400" width="1036" height="250" rx="14" fill="#f9fafb" stroke="#9ca3af" stroke-width="1.5"/>
+<text x="48" y="424" font-size="13" font-weight="700" fill="#374151" letter-spacing="0.4">CONTA AWS  ·  us-east-1</text>
+<g font-size="12.5" fill="#374151">
+<rect x="56" y="438" width="320" height="196" rx="10" fill="#fff" stroke="#d18a14" stroke-width="1.4"/>
+<text x="70" y="462" font-size="14" font-weight="700" fill="#6b4405">Quem tem o anel?</text>
+<text x="70" y="486">ID.3 · id-lab-boromir: AdministratorAccess</text>
+<text x="70" y="506">ID.3 · permission sets (só leitura;</text>
+<text x="70" y="524">os do Control Tower só reportados)</text>
+<text x="70" y="548">ID.5 · id-lab-merry: política direto</text>
+<text x="70" y="572">EXCEPTION · id-lab-legolas</text>
+<text x="70" y="590">(id-exception + exception-owner)</text>
+<text x="70" y="618" fill="#6b7280">MANUAL: tirar privilégio é com o dono</text>
+<rect x="390" y="438" width="300" height="196" rx="10" fill="#fff" stroke="#7b5cd6" stroke-width="1.4"/>
+<text x="404" y="462" font-size="14" font-weight="700" fill="#3d2a7a">Quem ainda usa?</text>
+<text x="404" y="486">ID.6 · id-lab-gollum: sem uso</text>
+<text x="404" y="510">AUTO: quarentena reversível</text>
+<text x="404" y="528">AWSDenyAll + tag quarantined-by</text>
+<text x="404" y="556">unused_days: 90 (0 só na gravação)</text>
+<text x="404" y="618" fill="#6b7280">"Meu precioso"</text>
+<rect x="704" y="438" width="340" height="196" rx="10" fill="#fff" stroke="#2e9e62" stroke-width="1.4"/>
+<text x="718" y="462" font-size="14" font-weight="700" fill="#14532d">Quem vigia?</text>
+<text x="718" y="486">ID.1 · Access Analyzer (AUTO, gratuito)</text>
+<text x="718" y="506">ID.2 · senha forte (AUTO, nunca afrouxa)</text>
+<text x="718" y="526">ID.4 · console sem MFA (MANUAL)</text>
+<text x="718" y="546">ID.7 · id-lab-pippin sem boundary</text>
+<text x="718" y="564">      (AUTO: id-control-plane-boundary)</text>
+<text x="718" y="584">ID.8 · trust policy aberta (MANUAL)</text>
+<text x="718" y="618" fill="#6b7280">ID.4 e ID.8 só nos testes offline</text>
+</g>
+<text x="32" y="684" font-size="13" fill="#374151">Política de identidade diz o que pode  ·  boundary é o limite da role  ·  SCP é o teto da conta (ep. 3)  ·  Deny explícito vence</text>
+<text x="32" y="708" font-size="13" fill="#374151">Saídas versionadas em outputs/&lt;data-hora&gt;/: YAML (plan), JSON (verdade), CSV (Athena), summary.md (gente)</text>
+<text x="32" y="732" font-size="12" fill="#6b7280">"Privilégio que ninguém usa é só risco esperando a vez."</text>
+</svg>

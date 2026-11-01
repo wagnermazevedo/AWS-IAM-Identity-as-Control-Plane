@@ -1,0 +1,18 @@
+id: ID.2
+title: "Política de senha forte na conta"
+decision: AUTO
+action: password_policy_strong
+securityhub_id: IAM.7
+severity: MEDIUM
+params:
+  # Nunca afrouxa: se a conta já tiver algo mais rígido, o mais rígido fica.
+  minimum_length: 14
+  require_symbols: true
+  require_numbers: true
+  require_uppercase: true
+  require_lowercase: true
+  max_age_days: 90
+  reuse_prevention: 24
+note: "Vale para usuários IAM com senha de console. Pessoas devem entrar pelo IAM Identity Center."
+mitre:
+  - T1110      # Brute Force

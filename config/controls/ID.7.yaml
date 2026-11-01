@@ -1,0 +1,14 @@
+id: ID.7
+title: "Role do escopo com permissions boundary"
+decision: AUTO
+action: role_attach_boundary
+severity: MEDIUM
+params:
+  # Criado pelo módulo, com a tag ManagedBy=aws-iam-identity-control-plane.
+  # Corta escalada de privilégio (iam:Create*, Attach*, Put*Policy...), Organizations
+  # e o apagamento de provas (CloudTrail, GuardDuty, Config), mesmo que a política peça.
+  boundary_policy_name: id-control-plane-boundary
+note: "O boundary não dá permissão: é o teto da role. A política diz o que pode, o boundary é o limite e a SCP é o teto da conta."
+mitre:
+  - T1098      # Account Manipulation
+  - T1562.008  # Impair Defenses: Disable Cloud Logs
