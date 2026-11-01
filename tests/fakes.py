@@ -19,14 +19,18 @@ from botocore.exceptions import ClientError
 from botocore.validate import validate_parameters
 
 ACCOUNT = "210987654321"
-OUTSIDER = "999988887777"
+OUTSIDER = "999988887777"          # não é da organização
+PARTNER = "444455556666"           # outra conta da MESMA organização
+MANAGEMENT, ORG_ID, LAB_OU = "111111111111", "o-abcd123456", "ou-ab12-cdef3456"
 REGION = "us-east-1"
 _BOTO = botocore.session.get_session()
 _REAL = {}
 
 LAB = {"id-lab": "true", "Environment": "lab"}
 BOROMIR, GOLLUM, PIPPIN, LEGOLAS = "id-lab-boromir", "id-lab-gollum", "id-lab-pippin", "id-lab-legolas"
-SARUMAN = "id-lab-saruman"        # só nos testes: trust para conta externa sem ExternalId (ID.8)
+SARUMAN = "id-lab-saruman"        # só nos testes: trust para conta externa sem ExternalId (ID.8) e fora da org (ID.9)
+ELROND = "id-lab-elrond"          # só nos testes: trust para conta da organização, com ExternalId (passa no ID.8 e no ID.9)
+EAGLES = "id-lab-eagles"          # só nos testes: trust do GitHub Actions sem "sub" (POL.4)
 MERRY, FRODO = "id-lab-merry", "id-lab-frodo"   # Frodo só nos testes: senha de console sem MFA (ID.4)
 PROD_ROLE, PROD_USER = "prod-app-role", "prod-admin-alice"
 CT_ROLE = "AWSControlTowerExecution"
@@ -101,6 +105,16 @@ WRITE_PREFIXES = ("create_", "put_", "attach_", "detach_", "delete_", "update_",
                   "add_", "remove_", "set_", "enable_", "disable_")
 
 
+# Documentos (resumidos) das policies gerenciadas pela AWS usadas no mundo de teste.
+_READ = ["*:Get*", "*:List*", "*:Describe*"]
+AWS_MANAGED = {
+    "AdministratorAccess": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "*", "Resource": "*"}]},
+    "ReadOnlyAccess": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": _READ, "Resource": "*"}]},
+    "ViewOnlyAccess": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": _READ, "Resource": "*"}]},
+    "AWSDenyAll": {"Version": "2012-10-17", "Statement": [{"Effect": "Deny", "Action": "*", "Resource": "*"}]},
+}
+
+
 class FakeIAM(FakeService):
     service = "iam"
 
@@ -115,9 +129,12 @@ class FakeIAM(FakeService):
         return self.world.roles[name]
 
     def _policy(self, arn):
-        if arn not in self.world.policies:
-            raise _err("NoSuchEntity", f"policy {arn}")
-        return self.world.policies[arn]
+        if arn in self.world.policies:
+            return self.world.policies[arn]
+        name = arn.rsplit("/", 1)[-1]
+        if arn.startswith("arn:aws:iam::aws:policy/") and name in AWS_MANAGED:
+            return {"doc": AWS_MANAGED[name], "tags": {}}
+        raise _err("NoSuchEntity", f"policy {arn}")
 
     # usuários
     def list_users(self, **kw):
@@ -310,6 +327,62 @@ class FakeAnalyzer(FakeService):
         return {"arn": f"arn:aws:access-analyzer:{REGION}:{ACCOUNT}:analyzer/{kw['analyzerName']}"}
 
 
+    def list_findings(self, **kw):
+        return {"findings": copy.deepcopy(self.world.findings)}
+
+
+class FakeOrg(FakeService):
+    service = "organizations"
+
+    def list_accounts(self, **kw):
+        if not self.world.org_visible:
+            raise _err("AccessDeniedException")
+        return {"Accounts": [{"Id": a, "Name": a, "Status": "ACTIVE"} for a in (ACCOUNT, PARTNER, MANAGEMENT)]}
+
+    def describe_organization(self, **kw):
+        return {"Organization": {"Id": ORG_ID, "MasterAccountId": MANAGEMENT, "Arn": f"arn:aws:organizations::{MANAGEMENT}:organization/{ORG_ID}"}}
+
+    def list_parents(self, **kw):
+        return {"Parents": [{"Id": LAB_OU, "Type": "ORGANIZATIONAL_UNIT"}]}
+
+
+class FakeConfig(FakeService):
+    service = "config"
+
+    def describe_configuration_recorders(self, **kw):
+        return {"ConfigurationRecorders": [{"name": "default"}] if self.world.config_recorder else []}
+
+    def describe_config_rules(self, **kw):
+        return {"ConfigRules": [{"ConfigRuleName": n, "ConfigRuleArn": f"arn:aws:config:{REGION}:{ACCOUNT}:config-rule/{n}",
+                                 "Source": {"Owner": "AWS", "SourceIdentifier": r["identifier"]}}
+                                for n, r in self.world.config_rules.items()]}
+
+    def put_config_rule(self, **kw):
+        rule = kw["ConfigRule"]
+        self.world.config_rules[rule["ConfigRuleName"]] = {"identifier": rule["Source"]["SourceIdentifier"], "rule": rule,
+                                                           "tags": {t["Key"]: t["Value"] for t in kw.get("Tags", [])}}
+        return {}
+
+    def list_tags_for_resource(self, **kw):
+        name = kw["ResourceArn"].rsplit("/", 1)[-1]
+        return {"Tags": [{"Key": k, "Value": v} for k, v in self.world.config_rules[name]["tags"].items()]}
+
+    def delete_config_rule(self, **kw):
+        del self.world.config_rules[kw["ConfigRuleName"]]
+        return {}
+
+
+class FakeControlTower(FakeService):
+    service = "controltower"
+
+    def list_landing_zones(self, **kw):
+        return {"landingZones": [{"arn": f"arn:aws:controltower:{REGION}:{MANAGEMENT}:landingzone/LZ"}] if self.world.control_tower else []}
+
+    def list_enabled_controls(self, **kw):
+        assert kw["targetIdentifier"].endswith(f"/{ORG_ID}/{LAB_OU}"), kw
+        return {"enabledControls": [{"controlIdentifier": f"arn:aws:controltower:{REGION}::control/{c}"} for c in self.world.ct_controls]}
+
+
 class FakeSSO(FakeService):
     service = "sso-admin"
 
@@ -379,11 +452,18 @@ class World:
             PIPPIN: _role(last_used_days=0, tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")],
                           inline={"id-lab-pippin-curious": {"Version": "2012-10-17", "Statement": [
                               {"Effect": "Allow", "Action": ["iam:CreateUser", "iam:CreateAccessKey"],
-                               "Resource": f"arn:aws:iam::{ACCOUNT}:user/id-lab-*"}]}}),
+                               "Resource": f"arn:aws:iam::{ACCOUNT}:user/id-lab-*"},
+                              {"Sid": "AssumeAnything", "Effect": "Allow", "Action": "sts:AssumeRole", "Resource": "*"}]}}),
             LEGOLAS: _role(last_used_days=0, tags={**LAB, "id-exception": "Break-glass revisado trimestralmente",
                                                    "exception-owner": "identity-team"},
                            attached=[aws_policy("AdministratorAccess")], boundary=lab_boundary),
             SARUMAN: _role(last_used_days=1, tags=LAB, boundary=lab_boundary, trust_doc=trust(f"arn:aws:iam::{OUTSIDER}:root")),
+            ELROND: _role(last_used_days=1, tags=LAB, boundary=lab_boundary,
+                          trust_doc=trust(f"arn:aws:iam::{PARTNER}:root", {"StringEquals": {"sts:ExternalId": "rivendell"}})),
+            EAGLES: _role(last_used_days=1, tags=LAB, boundary=lab_boundary, trust_doc={"Version": "2012-10-17", "Statement": [{
+                "Effect": "Allow", "Action": "sts:AssumeRoleWithWebIdentity",
+                "Principal": {"Federated": f"arn:aws:iam::{ACCOUNT}:oidc-provider/token.actions.githubusercontent.com"},
+                "Condition": {"StringEquals": {"token.actions.githubusercontent.com:aud": "sts.amazonaws.com"}}}]}),
             # Produção: fora do escopo, nunca tocada (admin, sem uso e sem boundary de propósito).
             PROD_ROLE: _role(created_days=400, attached=[aws_policy("AdministratorAccess")]),
             CT_ROLE: _role(created_days=400, attached=[aws_policy("AdministratorAccess")]),
@@ -399,6 +479,15 @@ class World:
                                 "RequireUppercaseCharacters": False, "RequireLowercaseCharacters": True,
                                 "AllowUsersToChangePassword": True, "ExpirePasswords": False}
         self.analyzers = [{"name": "unused-access", "type": "ACCOUNT_UNUSED_ACCESS", "status": "ACTIVE", "tags": {}}]
+        self.findings = [{"id": "f-1", "resource": "arn:aws:s3:::prod-shared-reports", "resourceType": "AWS::S3::Bucket",
+                          "status": "ACTIVE", "isPublic": False, "principal": {"AWS": OUTSIDER}, "action": ["s3:GetObject"],
+                          "condition": {}, "createdAt": NOW, "analyzedAt": NOW, "updatedAt": NOW}]
+        self.org_visible = True
+        self.config_recorder = True
+        self.config_rules = {"AWSControlTower_AWS-GR_IAM_USER_MFA_ENABLED": {"identifier": "IAM_USER_MFA_ENABLED", "tags": {}},
+                             "securityhub-iam-root-access-key-check": {"identifier": "IAM_ROOT_ACCESS_KEY_CHECK", "tags": {}}}
+        self.control_tower = True
+        self.ct_controls = ["AWS-GR_RESTRICT_ROOT_USER_ACCESS_KEYS", "AWS-GR_IAM_USER_MFA_ENABLED"]
         self.sso = {
             PS_ADMIN: {"name": "PlatformAdmins", "session": "PT12H", "managed": [aws_policy("AdministratorAccess")], "inline": None},
             PS_CT: {"name": "AWSAdministratorAccess", "session": "PT1H", "managed": [aws_policy("AdministratorAccess")], "inline": None},
@@ -406,10 +495,11 @@ class World:
         }
 
     def snapshot(self):
-        return copy.deepcopy((self.roles, self.users, self.policies, self.password_policy, self.analyzers))
+        return copy.deepcopy((self.roles, self.users, self.policies, self.password_policy, self.analyzers, self.config_rules))
 
     def writes(self):
         return [(s, n, p) for s, n, p in self.calls if n.startswith(WRITE_PREFIXES)]
 
     def client(self, sess, service):
-        return {"iam": FakeIAM, "accessanalyzer": FakeAnalyzer, "sso-admin": FakeSSO, "sts": FakeSTS}[service](self)
+        return {"iam": FakeIAM, "accessanalyzer": FakeAnalyzer, "sso-admin": FakeSSO, "sts": FakeSTS, "organizations": FakeOrg,
+                "config": FakeConfig, "controltower": FakeControlTower}[service](self)

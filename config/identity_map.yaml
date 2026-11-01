@@ -34,3 +34,10 @@ exception:
 # Para desligar um controle sem apagar o arquivo, use `enabled: false` nele.
 include:
   - controls/*.yaml
+
+# A pasta policies/ é lida de novo a cada execução. Cada YAML ali é uma regra
+# declarativa sobre os documentos de política (identidade ou trust) e vira um
+# controle MANUAL, sem escrever Python. Veja policies/README.md.
+# O boundary do ID.7 também mora lá: policies/boundaries/id-control-plane-boundary.json.
+policies:
+  - ../policies/*.yaml

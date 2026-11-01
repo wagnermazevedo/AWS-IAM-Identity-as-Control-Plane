@@ -12,6 +12,7 @@ Ação nova? Crie o arquivo aqui e registre o nome usado no `action:` do control
 """
 
 from remediate.analyzer_create import run as analyzer_create
+from remediate.config_rules_identity import run as config_rules_identity
 from remediate.password_policy_strong import run as password_policy_strong
 from remediate.role_attach_boundary import run as role_attach_boundary
 from remediate.role_quarantine import run as role_quarantine
@@ -21,4 +22,5 @@ REGISTRY = {
     "password_policy_strong": password_policy_strong,  # ID.2
     "role_quarantine": role_quarantine,              # ID.6
     "role_attach_boundary": role_attach_boundary,    # ID.7
+    "config_rules_identity": config_rules_identity,  # ID.11
 }

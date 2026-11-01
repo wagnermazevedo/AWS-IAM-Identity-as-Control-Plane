@@ -1,0 +1,15 @@
+# Quem pode assumir qualquer role, em qualquer conta? É o caminho clássico de pivô cross-account.
+id: POL.1
+title: "Política de identidade que deixa assumir qualquer role (sts:AssumeRole em *)"
+severity: HIGH
+document: identity
+applies_to: [user, role, permissionset]
+match:
+  actions_any: ["sts:AssumeRole"]
+  resources_any: ["*"]
+  # Com uma destas condições, o "qualquer" fica restrito à organização ou a contas conhecidas.
+  without_condition_keys: ["aws:ResourceOrgID", "aws:ResourceAccount", "aws:ResourceOrgPaths"]
+reason: "Liste as roles (ARNs) que a identidade precisa assumir, ou restrinja com aws:ResourceOrgID"
+runbook: "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html#condition-keys-resourceorgid"
+mitre:
+  - T1550.001  # Use Alternate Authentication Material

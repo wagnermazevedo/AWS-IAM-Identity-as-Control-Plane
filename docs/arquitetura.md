@@ -6,9 +6,10 @@
                               │   roles id-lab-boromir, -gollum, -pippin, -legolas e o usuário id-lab-merry
                               │   e "aquece" Boromir, Pippin e Legolas (o Gollum fica parado)
                               ▼
- 00_iam_scan.py ── IAM, IAM Access Analyzer e IAM Identity Center (só leitura)
+ 00_iam_scan.py ── IAM, Access Analyzer, Identity Center, Organizations, Config e Control Tower (só leitura)
               ├──► scanner/inventory.py  (lista usuários, roles e permission sets com as tags; separa o escopo)
-              └──► scanner/checks.py     (ID.1 a ID.8; detalhes só de quem está no escopo)
+              ├──► scanner/checks.py     (ID.1 a ID.12; detalhes só de quem está no escopo)
+              └──► policies/*.yaml       (POL.x, relidos a cada execução, sempre MANUAL)
                               │
               outputs/<data-hora>/identity_scan_export.yaml
                               │
@@ -39,4 +40,7 @@
 - **Boundary com dono.** A `id-control-plane-boundary` nasce com `ManagedBy=aws-iam-identity-control-plane`. Policy com o mesmo nome e outro dono: `REFUSED`.
 - **Senha que só endurece.** O ID.2 pega o mais rígido entre o alvo e o que a conta já tinha. O "antes" fica no resultado do remediate, e o 99 guarda o de antes do lab para o `--destroy` restaurar.
 - **Último uso honesto.** Role nunca usada conta a partir da criação. Role usada precisa de pelo menos 1 dia parada para contar, mesmo com `unused_days: 0`. O 99 "aquece" as roles do lab que não são o Gollum, e avisa que o IAM leva algumas horas para mostrar o uso.
+- **Trust em duas camadas.** O ID.8 olha a forma (curinga, ExternalId); o ID.9 olha quem está do outro lado, contra a lista de contas da organização. Sem acesso ao Organizations, o ID.9 não chuta: avisa `ORG_ACCOUNTS_UNKNOWN` e usa só `trusted_accounts`.
+- **Detecção contínua sem virar governança.** O ID.11 cria regras do Config (AUTO, com a tag `ManagedBy`, e o `--destroy` do lab apaga só essas). O ID.12 nunca chama nada além de `list_*` no Control Tower: habilitar controle é governança, ep. 3. Os dois viram `NOT_APPLICABLE` quando o serviço não existe na conta.
+- **Regras sem Python.** A pasta `policies/` é relida a cada execução. O loader recusa `document`, `applies_to` ou chave de `match` desconhecidos, e qualquer `decision` que não seja MANUAL. `skip_full_admin` evita contar duas vezes o que o ID.3 já pega.
 - **Ligação com os outros episódios.** Ep. 3: a SCP é o teto da conta, o boundary (ID.7) é o teto da role. Ep. 4: quem pode decifrar é quem tem `kms:Decrypt`, e o ID.3 acha quem tem tudo. Ep. 6: identidade sob controle, mas e se a chave vazar?

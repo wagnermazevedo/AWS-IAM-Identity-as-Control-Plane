@@ -1,0 +1,12 @@
+id: ID.9
+title: "Trust policy que confia em conta fora da organização"
+decision: MANUAL
+severity: HIGH
+params:
+  # Contas de fora que você CONHECE e aceita (um parceiro, uma ferramenta de segurança).
+  # Em conta membro, sem permissão de organizations:ListAccounts, é a única lista que o módulo tem.
+  trusted_accounts: []
+reason: "Quem confia em quem: uma conta de fora da organização pode assumir a role. Confirme o parceiro, exija sts:ExternalId e, se for da casa, use aws:PrincipalOrgID"
+runbook: "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html#condition-keys-principalorgid"
+mitre:
+  - T1199      # Trusted Relationship

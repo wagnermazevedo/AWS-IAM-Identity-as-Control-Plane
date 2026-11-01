@@ -1,0 +1,13 @@
+# Trust do GitHub Actions sem a condição "sub": qualquer repositório do GitHub, de qualquer pessoa, assume a role.
+id: POL.4
+title: "Trust do GitHub Actions (OIDC) sem restringir o repositório (sub)"
+severity: CRITICAL
+document: trust
+applies_to: [role]
+match:
+  principal_federated_contains: "token.actions.githubusercontent.com"
+  without_condition_keys: ["token.actions.githubusercontent.com:sub"]
+reason: "Acrescente a condição token.actions.githubusercontent.com:sub com repo:<org>/<repo>:ref:refs/heads/main (o ep. 11 usa isso)"
+runbook: "https://docs.github.com/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services"
+mitre:
+  - T1199      # Trusted Relationship

@@ -9,7 +9,7 @@ from botocore.config import Config
 _RETRY = Config(retries={"max_attempts": 10, "mode": "adaptive"})
 
 # Serviços que o scan e o remediate usam. Controle novo que fala com outro serviço? Adicione aqui.
-SERVICES = ("iam", "accessanalyzer", "sso-admin", "sts")
+SERVICES = ("iam", "accessanalyzer", "sso-admin", "sts", "organizations", "config", "controltower")
 
 
 def session(profile: Optional[str] = None, region: Optional[str] = None) -> boto3.Session:

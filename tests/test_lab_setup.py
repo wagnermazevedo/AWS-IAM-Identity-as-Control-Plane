@@ -124,6 +124,10 @@ class LabSetup(unittest.TestCase):
         self.assertFalse(os.path.exists(lab.state))
         self.assertTrue(any(a["name"] == "id-control-plane-analyzer" for a in world.analyzers))  # o analyzer fica
         self.assertIn("delete-analyzer", lab.console)
+        # As regras do Config criadas pelo ID.11 saem; as do Control Tower e do Security Hub ficam.
+        self.assertFalse([n for n in world.config_rules if n.startswith("id-control-plane-")])
+        self.assertIn("AWSControlTower_AWS-GR_IAM_USER_MFA_ENABLED", world.config_rules)
+        self.assertIn("securityhub-iam-root-access-key-check", world.config_rules)
 
     def test_destroy_keeps_boundary_used_outside_the_lab_and_foreign_roles(self):
         world = World()
