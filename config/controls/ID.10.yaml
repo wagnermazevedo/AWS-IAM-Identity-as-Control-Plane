@@ -1,0 +1,11 @@
+id: ID.10
+title: "Acesso cross-account ou público em políticas de recurso (achados do Access Analyzer)"
+decision: MANUAL
+securityhub_id: IAM.28
+severity: HIGH
+params:
+  max_listed: 20
+reason: "Cada achado é uma porta para fora da conta (bucket, chave KMS, role, fila, secret). Só o dono sabe se é intencional: arquive no Access Analyzer o que for, corrija a política do que não for"
+runbook: "https://docs.aws.amazon.com/IAM/latest/UserGuide/access-analyzer-findings.html"
+mitre:
+  - T1537      # Transfer Data to Cloud Account

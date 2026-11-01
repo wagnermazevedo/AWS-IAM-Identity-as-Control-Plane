@@ -1,0 +1,18 @@
+id: ID.12
+title: "Controles de identidade do Control Tower habilitados na OU"
+decision: MANUAL
+severity: MEDIUM
+params:
+  # Vazio: usa a OU da própria conta. Na conta de gerenciamento (que fica na raiz), informe a OU.
+  target_ou_id: ""
+  controls:
+    - AWS-GR_RESTRICT_ROOT_USER_ACCESS_KEYS         # preventivo (SCP): root sem access key
+    - AWS-GR_RESTRICT_ROOT_USER                     # preventivo (SCP): root não age nas contas-membro
+    - AWS-GR_ROOT_ACCOUNT_MFA_ENABLED               # detectivo (Config)
+    - AWS-GR_IAM_USER_MFA_ENABLED                   # detectivo (Config)
+    - AWS-GR_MFA_ENABLED_FOR_IAM_CONSOLE_ACCESS     # detectivo (Config)
+reason: "Habilitar controle do Control Tower é governança (ep. 3) e se faz na conta de gerenciamento. O scan mostra o que falta e o comando pronto em howToEnable"
+runbook: "https://docs.aws.amazon.com/controltower/latest/controlreference/iam-controls.html"
+note: "Mesma regra das SCPs e dos permission sets do Control Tower: este módulo só lê."
+mitre:
+  - T1078.004  # Valid Accounts: Cloud Accounts

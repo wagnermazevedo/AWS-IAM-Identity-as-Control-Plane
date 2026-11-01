@@ -8,9 +8,14 @@ As três perguntas do episódio:
   Quem tem o anel?  ID.3 (admin) e ID.5 (política direto no usuário)
   Quem ainda usa?   ID.6 (role esquecida)
   Quem vigia?       ID.1 (Access Analyzer), ID.2 (senha), ID.4 (MFA), ID.7 (boundary), ID.8 (trust policy)
+  Quem confia em quem?  ID.9 (trust fora da organização) e ID.10 (acesso cross-account em políticas de recurso)
+  Quem impede antes?    ID.11 (regras do AWS Config) e ID.12 (controles do Control Tower), a ponte com o ep. 3
+
+Além disso, cada arquivo da pasta policies/ vira um controle MANUAL avaliado por check_policy_rule.
 
 Controle novo? Escreva o verificador aqui e registre em CHECKS com o tipo de
-recurso (user, role, permissionset ou account).
+recurso (user, role, permissionset ou account). Regra só de documento de política?
+Nem precisa de Python: crie um YAML em policies/.
 """
 
 from datetime import datetime, timezone
@@ -313,6 +318,198 @@ def check_trust(clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Result:
     return (FAIL if risky else PASS), state
 
 
+# ---- ID.9 · Trust para conta fora da organização ---------------------------------------------
+
+def org_accounts(clients, ctx: Dict[str, Any]):
+    """Contas da organização (organizations:ListAccounts) mais as de params.trusted_accounts do ID.9.
+    Devolve None quando não dá para saber (conta membro sem permissão e sem trusted_accounts)."""
+    if "org_accounts" not in ctx:
+        extra = {str(a) for a in params_of(ctx, "ID.9").get("trusted_accounts") or []}
+        try:
+            accounts = {a["Id"] for a in _paginate(clients["organizations"], "list_accounts", "Accounts")}
+        except ClientError as err:
+            if _code(err) not in ("AccessDeniedException", "AWSOrganizationsNotInUseException"):
+                raise
+            accounts = None
+        ctx["org_accounts"] = (accounts | extra) if accounts is not None else (extra or None)
+    return ctx["org_accounts"]
+
+
+def check_trust_outside_org(clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Result:
+    """ID.9: a role confia numa conta que nem é da organização. Com sts:ExternalId ou não, é alguém de fora."""
+    meta = role_meta(clients, res)
+    known = org_accounts(clients, ctx)
+    own = ctx.get("account", "")
+    outside = []
+    for stmt in policies.statements(policies.parse(meta.get("AssumeRolePolicyDocument"))):
+        if stmt.get("Effect") != "Allow" or policies._has_condition_key(stmt, "aws:PrincipalOrgID"):
+            continue
+        for principal in policies._principals(stmt):
+            account = policies._account_of(principal)
+            if account and account != own:
+                outside.append(account)
+    if not outside:
+        return PASS, {"reason": "OK"}
+    if known is None:
+        return NOT_APPLICABLE, {"externalAccounts": sorted(set(outside)), "reason": "ORG_ACCOUNTS_UNKNOWN"}
+    strangers = sorted({a for a in outside if a not in known})
+    state = {"outsideOrg": strangers}
+    state["reason"] = "TRUSTS_OUTSIDE_ORG" if strangers else "OK"
+    return (FAIL if strangers else PASS), state
+
+
+# ---- ID.10 · Acesso cross-account em políticas de recurso (achados do Access Analyzer) ---------
+
+def check_external_findings(clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Result:
+    """ID.10: quem de fora consegue chegar nos seus recursos (buckets, chaves, roles, filas, secrets).
+    Lê os achados ACTIVE do analyzer de acesso externo do ID.1. Não muda nada: cada achado é uma decisão do dono."""
+    aa = clients["accessanalyzer"]
+    analyzers = [a for a in _paginate(aa, "list_analyzers", "analyzers")
+                 if a.get("type") in EXTERNAL_ACCESS_TYPES and a.get("status") == "ACTIVE"]
+    if not analyzers:
+        return NOT_APPLICABLE, {"reason": "NO_EXTERNAL_ACCESS_ANALYZER"}
+    findings = _paginate(aa, "list_findings", "findings", analyzerArn=analyzers[0]["arn"],
+                         filter={"status": {"eq": ["ACTIVE"]}})
+    limit = int(params_of(ctx, "ID.10").get("max_listed", 20))
+    listed = [{"resource": f.get("resource"), "type": f.get("resourceType"), "public": bool(f.get("isPublic")),
+               "principal": ",".join(f"{k}={v}" for k, v in (f.get("principal") or {}).items())} for f in findings[:limit]]
+    state = {"analyzer": analyzers[0]["name"], "activeFindings": len(findings), "findings": listed,
+             "public": sum(1 for f in findings if f.get("isPublic"))}
+    state["reason"] = "EXTERNAL_ACCESS_FOUND" if findings else "OK"
+    return (FAIL if findings else PASS), state
+
+
+# ---- ID.11 · Regras do AWS Config para identidade --------------------------------------------
+
+DEFAULT_CONFIG_RULES = [
+    {"identifier": "IAM_POLICY_NO_STATEMENTS_WITH_ADMIN_ACCESS", "resource_types": ["AWS::IAM::Policy"]},
+    {"identifier": "IAM_NO_INLINE_POLICY_CHECK", "resource_types": ["AWS::IAM::User", "AWS::IAM::Role", "AWS::IAM::Group"]},
+    {"identifier": "IAM_USER_NO_POLICIES_CHECK", "resource_types": ["AWS::IAM::User"]},
+    {"identifier": "IAM_ROOT_ACCESS_KEY_CHECK", "frequency": "TwentyFour_Hours"},
+    {"identifier": "MFA_ENABLED_FOR_IAM_CONSOLE_ACCESS", "frequency": "TwentyFour_Hours"},
+]
+
+
+def config_rule_specs(params: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return list(params.get("rules") or DEFAULT_CONFIG_RULES)
+
+
+def check_config_rules(clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Result:
+    """ID.11: o detetive do AWS Config, olhando identidade o tempo todo (e não só quando o scan roda).
+    Conta como presente qualquer regra com o mesmo identificador, inclusive as do Control Tower."""
+    cfg = clients["config"]
+    recorders = cfg.describe_configuration_recorders().get("ConfigurationRecorders", [])
+    if not recorders:
+        return NOT_APPLICABLE, {"reason": "NO_CONFIG_RECORDER"}
+    present = {(r.get("Source") or {}).get("SourceIdentifier") for r in _paginate(cfg, "describe_config_rules", "ConfigRules")}
+    wanted = [r["identifier"] for r in config_rule_specs(params_of(ctx, "ID.11"))]
+    missing = [w for w in wanted if w not in present]
+    state = {"missing": missing, "present": [w for w in wanted if w in present]}
+    state["reason"] = "MISSING_CONFIG_RULES" if missing else "OK"
+    return (FAIL if missing else PASS), state
+
+
+# ---- ID.12 · Controles do Control Tower para identidade ---------------------------------------
+
+DEFAULT_CT_CONTROLS = ["AWS-GR_RESTRICT_ROOT_USER_ACCESS_KEYS", "AWS-GR_ROOT_ACCOUNT_MFA_ENABLED",
+                       "AWS-GR_IAM_USER_MFA_ENABLED", "AWS-GR_MFA_ENABLED_FOR_IAM_CONSOLE_ACCESS",
+                       "AWS-GR_RESTRICT_ROOT_USER"]
+
+
+def target_ou(clients, ctx: Dict[str, Any]):
+    """(ARN da OU, motivo). A OU vem de params.target_ou_id ou é a OU da própria conta."""
+    org = clients["organizations"]
+    try:
+        info = org.describe_organization()["Organization"]
+        ou_id = params_of(ctx, "ID.12").get("target_ou_id")
+        if not ou_id:
+            parents = org.list_parents(ChildId=ctx.get("account", "")).get("Parents", [])
+            if not parents or parents[0]["Type"] != "ORGANIZATIONAL_UNIT":
+                return None, "NO_TARGET_OU"
+            ou_id = parents[0]["Id"]
+    except ClientError as err:
+        if _code(err) in ("AccessDeniedException", "AWSOrganizationsNotInUseException"):
+            return None, "NO_ORGANIZATION_ACCESS"
+        raise
+    return f"arn:{ctx.get('partition', 'aws')}:organizations::{info['MasterAccountId']}:ou/{info['Id']}/{ou_id}", None
+
+
+def check_control_tower(clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Result:
+    """ID.12: o teto do ep. 3, olhando para identidade. Os controles de identidade do Control Tower estão na OU?
+    Só reporta: habilitar controle do Control Tower é governança (ep. 3), feito na conta de gerenciamento."""
+    ct = clients["controltower"]
+    try:
+        zones = _paginate(ct, "list_landing_zones", "landingZones")
+    except ClientError as err:
+        if _code(err) in ("AccessDeniedException", "ResourceNotFoundException"):
+            return NOT_APPLICABLE, {"reason": "NO_CONTROL_TOWER_ACCESS"}
+        raise
+    if not zones:
+        return NOT_APPLICABLE, {"reason": "NO_CONTROL_TOWER"}
+    ou_arn, why = target_ou(clients, ctx)
+    if not ou_arn:
+        return NOT_APPLICABLE, {"reason": why}
+    enabled = {c["controlIdentifier"].rsplit("/", 1)[-1] for c in _paginate(ct, "list_enabled_controls", "enabledControls",
+                                                                           targetIdentifier=ou_arn)}
+    wanted = params_of(ctx, "ID.12").get("controls") or DEFAULT_CT_CONTROLS
+    missing = [c for c in wanted if c not in enabled]
+    region = ctx.get("region", "us-east-1")
+    state = {"targetOu": ou_arn.rsplit("/", 1)[-1], "missing": missing, "enabled": [c for c in wanted if c in enabled],
+             "howToEnable": [f"aws controltower enable-control --control-identifier arn:{ctx.get('partition', 'aws')}:controltower:"
+                             f"{region}::control/{c} --target-identifier {ou_arn}" for c in missing]}
+    state["reason"] = "MISSING_CONTROL_TOWER_CONTROLS" if missing else "OK"
+    return (FAIL if missing else PASS), state
+
+
+# ---- Regras da pasta policies/ -------------------------------------------------------------------
+
+def _documents(clients, res: Dict[str, Any], document: str, ctx: Dict[str, Any]) -> List[Tuple[str, Any]]:
+    """(nome, documento) de cada política que a regra precisa olhar."""
+    iam = clients["iam"]
+    kind = res["kind"]
+    if document == "trust":
+        return [("trust", role_meta(clients, res).get("AssumeRolePolicyDocument"))]
+    if kind == "permissionset":
+        inline = clients["sso-admin"].get_inline_policy_for_permission_set(
+            InstanceArn=res["instance"], PermissionSetArn=res["locator"]).get("InlinePolicy")
+        return [("inline", inline)] if inline else []
+    docs: List[Tuple[str, Any]] = []
+    owners = [(kind, res["locator"], "")]
+    if kind == "user":
+        owners += [("group", g["GroupName"], f"group/{g['GroupName']}:")
+                   for g in _paginate(iam, "list_groups_for_user", "Groups", UserName=res["locator"])]
+    cache = ctx.setdefault("policy_doc_cache", {})
+    for owner_kind, name, label in owners:
+        for p in attached_policies(iam, owner_kind, name):
+            if p["PolicyArn"] not in cache:
+                meta = iam.get_policy(PolicyArn=p["PolicyArn"])["Policy"]
+                cache[p["PolicyArn"]] = iam.get_policy_version(PolicyArn=p["PolicyArn"],
+                                                               VersionId=meta["DefaultVersionId"])["PolicyVersion"]["Document"]
+            docs.append((f"{label}{p['PolicyName']}", cache[p["PolicyArn"]]))
+        if owner_kind == "user":
+            names = _paginate(iam, "list_user_policies", "PolicyNames", UserName=name)
+            docs += [(f"inline:{n}", iam.get_user_policy(UserName=name, PolicyName=n)["PolicyDocument"]) for n in names]
+        elif owner_kind == "role":
+            names = _paginate(iam, "list_role_policies", "PolicyNames", RoleName=name)
+            docs += [(f"inline:{n}", iam.get_role_policy(RoleName=name, PolicyName=n)["PolicyDocument"]) for n in names]
+        else:
+            names = _paginate(iam, "list_group_policies", "PolicyNames", GroupName=name)
+            docs += [(f"{label}inline:{n}", iam.get_group_policy(GroupName=name, PolicyName=n)["PolicyDocument"]) for n in names]
+    return docs
+
+
+def policy_check(spec: Dict[str, Any]):
+    """Monta o verificador de uma regra declarativa de policies/."""
+    def check(clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Result:
+        hits = []
+        for name, doc in _documents(clients, res, spec["document"], ctx):
+            hits += [f"{name}:{sid}" for sid in policies.document_matches(doc, spec["match"])]
+        state = {"matches": hits, "document": spec["document"]}
+        state["reason"] = "POLICY_RULE_MATCHED" if hits else "OK"
+        return (FAIL if hits else PASS), state
+    return check
+
+
 CHECKS = {
     "ID.1": ("account", check_access_analyzer),
     "ID.2": ("account", check_password_policy),
@@ -322,6 +519,10 @@ CHECKS = {
     "ID.6": ("role", check_unused_role),
     "ID.7": ("role", check_boundary),
     "ID.8": ("role", check_trust),
+    "ID.9": ("role", check_trust_outside_org),
+    "ID.10": ("account", check_external_findings),
+    "ID.11": ("account", check_config_rules),
+    "ID.12": ("account", check_control_tower),
 }
 
 # "principal" = usuários, roles e permission sets, nessa ordem.
@@ -338,6 +539,10 @@ EXPECTED = {
     "ID.6": "role em quarentena: AWSDenyAll + tag quarantined-by (reversível)",
     "ID.7": "permissions boundary id-control-plane-boundary anexado",
     "ID.8": "trust policy sem Principal \"*\" e conta externa só com sts:ExternalId",
+    "ID.9": "trust policy só com contas da organização (ou aws:PrincipalOrgID)",
+    "ID.10": "nenhum acesso externo ativo sem revisão no Access Analyzer",
+    "ID.11": "regras gerenciadas do AWS Config para identidade (id-control-plane-…) ativas",
+    "ID.12": "controles de identidade do Control Tower habilitados na OU",
 }
 
 
@@ -352,8 +557,13 @@ def expected_state(control: str, params: Dict[str, Any]) -> Dict[str, Any]:
     return state
 
 
+def checks_for(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """CHECKS mais as regras da pasta policies/ desta execução."""
+    return {**CHECKS, **(ctx.get("policy_checks") or {})}
+
+
 def verify(control: str, clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Result:
-    kind, fn = CHECKS[control]
+    kind, fn = checks_for(ctx)[control]
     try:
         return fn(clients, res, ctx)
     except ClientError as err:
@@ -381,8 +591,10 @@ def _item(control: str, rule: Dict[str, Any], status: str, resource: Dict[str, A
     return item
 
 
-def kinds_of(control: str) -> Tuple[str, ...]:
-    kind = CHECKS[control][0]
+def kinds_of(control: str, ctx: Dict[str, Any]) -> Tuple[str, ...]:
+    kind = checks_for(ctx)[control][0]
+    if isinstance(kind, tuple):
+        return kind
     return PRINCIPAL_KINDS if kind == "principal" else (kind,)
 
 
@@ -395,17 +607,19 @@ def evaluate(clients, rules_doc: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[D
     targets = rules_doc.get("targets") or {"mode": "tagged", "tag": {}}
     exc_cfg = rules_doc.get("exception", {}) or {}
     ctx.setdefault("params", {}).update({c: (r or {}).get("params") or {} for c, r in controls.items()})
+    ctx["policy_checks"] = {c: (tuple(r["policy"]["applies_to"]), policy_check(r["policy"]))
+                            for c, r in controls.items() if (r or {}).get("policy")}
     scope: Dict[str, Any] = {"mode": targets.get("mode"), "tag": targets.get("tag"), "inScope": {}, "outOfScope": {}}
     inventory: Dict[str, Any] = {}
     items: List[Dict[str, Any]] = []
 
     for control in sorted(controls, key=lambda c: (len(c), c)):
         rule = controls[control] or {}
-        if control not in CHECKS:
+        if control not in checks_for(ctx):
             items.append(_item(control, rule, ERROR, {"type": None, "id": None, "name": None}, {"reason": "NO_CHECK"},
                                f"Sem verificador para {control} em scanner/checks.py (CHECKS)"))
             continue
-        for kind in kinds_of(control):
+        for kind in kinds_of(control, ctx):
             if kind not in inventory:
                 try:
                     every = KINDS[kind]["list"](clients, ctx["region"])

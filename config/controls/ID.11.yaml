@@ -1,0 +1,17 @@
+id: ID.11
+title: "Regras do AWS Config para identidade ativas (detecção contínua)"
+decision: AUTO
+action: config_rules_identity
+severity: MEDIUM
+params:
+  # Regras gerenciadas da AWS. Uma regra com o mesmo identificador já existente (inclusive do
+  # Control Tower) conta como presente. As que faltarem são criadas como id-control-plane-…
+  rules:
+    - {identifier: IAM_POLICY_NO_STATEMENTS_WITH_ADMIN_ACCESS, resource_types: ["AWS::IAM::Policy"]}
+    - {identifier: IAM_NO_INLINE_POLICY_CHECK, resource_types: ["AWS::IAM::User", "AWS::IAM::Role", "AWS::IAM::Group"]}
+    - {identifier: IAM_USER_NO_POLICIES_CHECK, resource_types: ["AWS::IAM::User"]}
+    - {identifier: IAM_ROOT_ACCESS_KEY_CHECK, frequency: TwentyFour_Hours}
+    - {identifier: MFA_ENABLED_FOR_IAM_CONSOLE_ACCESS, frequency: TwentyFour_Hours}
+note: "Precisa do AWS Config gravando na região (o ep. 3 liga). Sem recorder, o controle fica NOT_APPLICABLE. Recursos IAM são globais: grave-os em uma região só."
+mitre:
+  - T1098      # Account Manipulation

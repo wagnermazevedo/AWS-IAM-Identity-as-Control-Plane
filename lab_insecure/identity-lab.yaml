@@ -58,7 +58,7 @@ Resources:
         - {Key: id-lab, Value: "true"}
         - {Key: Environment, Value: lab}
 
-  # ID.7: o Pippin, sem boundary. Curioso, mexe em tudo que a política deixar.
+  # ID.7 e POL.1: o Pippin, sem boundary. Curioso, mexe em tudo que a política deixar.
   Pippin:
     Type: AWS::IAM::Role
     Properties:
@@ -81,6 +81,11 @@ Resources:
                 Effect: Allow
                 Action: ["iam:CreateUser", "iam:CreateAccessKey"]
                 Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:user/id-lab-*"
+              # POL.1: pode assumir qualquer role, de qualquer conta (o pivô cross-account).
+              - Sid: AssumeAnything
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource: "*"
       Tags:
         - {Key: id-lab, Value: "true"}
         - {Key: Environment, Value: lab}

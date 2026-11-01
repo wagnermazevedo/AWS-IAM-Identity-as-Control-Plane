@@ -1,0 +1,14 @@
+# iam:PassRole em "*" deixa entregar qualquer role (até uma de admin) para um serviço executar.
+id: POL.2
+title: "Política de identidade com iam:PassRole em qualquer role"
+severity: HIGH
+document: identity
+applies_to: [user, role, permissionset]
+match:
+  actions_any: ["iam:PassRole"]
+  resources_any: ["*"]
+  without_condition_keys: ["iam:PassedToService"]
+reason: "Restrinja o Resource às roles certas e use a condição iam:PassedToService (o ep. 8 volta nisso)"
+runbook: "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html"
+mitre:
+  - T1098      # Account Manipulation

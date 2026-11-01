@@ -18,7 +18,7 @@ sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from fakes import (ACCOUNT, BOROMIR, CT_ROLE, FRODO, GOLLUM, LEGOLAS, MERRY, PIPPIN, PROD_ROLE, PROD_USER,  # noqa: E402
+from fakes import (ACCOUNT, EAGLES, ELROND, BOROMIR, CT_ROLE, FRODO, GOLLUM, LEGOLAS, MERRY, PIPPIN, PROD_ROLE, PROD_USER,  # noqa: E402
                    PS_ADMIN, PS_CT, SARUMAN, World)
 from lib import policies  # noqa: E402
 from lib.io import load_yaml, write_yaml  # noqa: E402
@@ -98,6 +98,7 @@ def rules_with(tmp, **overrides):
     import shutil
     dst = os.path.join(tmp, "config")
     shutil.copytree(os.path.join(REPO, "config"), dst)
+    shutil.copytree(os.path.join(REPO, "policies"), os.path.join(tmp, "policies"))
     for control, params in overrides.items():
         path = os.path.join(dst, "controls", f"{control}.yaml")
         doc = load_yaml(path)
@@ -332,7 +333,7 @@ class ControlFiles(unittest.TestCase):
     def test_repo_map_loads_every_control_file(self):
         from lib.rules import load_rules
         doc = load_rules(RULES)
-        self.assertEqual(sorted(doc["controls"], key=lambda c: (len(c), c)), [f"ID.{n}" for n in range(1, 9)])
+        self.assertEqual(sorted(doc["controls"], key=lambda c: (c.split(".")[0] != "ID", int(c.split(".")[1]))), [f"ID.{n}" for n in range(1, 13)] + [f"POL.{n}" for n in range(1, 5)])
         self.assertEqual(doc["targets"], {"mode": "tagged", "tag": {"id-lab": "true"}})
         from remediate import REGISTRY
         for cid, rule in doc["controls"].items():
@@ -346,11 +347,11 @@ class ControlFiles(unittest.TestCase):
     def test_new_control_without_check_is_reported(self):
         tmp = tempfile.mkdtemp()
         rules = rules_with(tmp)
-        write_yaml(os.path.join(tmp, "config", "controls", "ID.9.yaml"),
-                   {"id": "ID.9", "title": "Usuário sem login há 90 dias", "decision": "MANUAL", "reason": "desafio"})
+        write_yaml(os.path.join(tmp, "config", "controls", "ID.13.yaml"),
+                   {"id": "ID.13", "title": "Usuário sem login há 90 dias", "decision": "MANUAL", "reason": "desafio"})
         runner = Runner(World(), rules=rules)
         _, scan = runner.scan()
-        self.assertEqual(one(scan["spec"]["items"], "ID.9")["verified_state"]["reason"], "NO_CHECK")
+        self.assertEqual(one(scan["spec"]["items"], "ID.13")["verified_state"]["reason"], "NO_CHECK")
 
     def test_bad_map_gives_friendly_error(self):
         tmp = tempfile.mkdtemp()
@@ -361,6 +362,134 @@ class ControlFiles(unittest.TestCase):
         runner = Runner(World(), rules=rules)
         code = runner._run("00_iam_scan.py", "--region", "us-east-1", "--rules", rules, "--output-dir", tmp)
         self.assertIn("Mapa de identidade inválido", str(code))
+
+
+class TrustAndGuardrails(unittest.TestCase):
+    """ID.9 a ID.12: confiança fora da organização, Access Analyzer, Config e Control Tower."""
+
+    def test_trust_outside_org(self):
+        _, scan = Runner(World()).scan()
+        items = scan["spec"]["items"]
+        self.assertEqual(one(items, "ID.9", SARUMAN)["verified_state"]["reason"], "TRUSTS_OUTSIDE_ORG")
+        self.assertEqual(one(items, "ID.9", ELROND)["status"], "PASS")   # parceiro dentro da organização
+        self.assertEqual(one(items, "ID.9", BOROMIR)["status"], "PASS")
+
+    def test_trusted_accounts_param_and_unknown_org(self):
+        from fakes import OUTSIDER
+        tmp = tempfile.mkdtemp()
+        runner = Runner(World(), rules=rules_with(tmp, **{"ID.9": {"trusted_accounts": [OUTSIDER]}}))
+        _, scan = runner.scan()
+        self.assertEqual(one(scan["spec"]["items"], "ID.9", SARUMAN)["status"], "PASS")
+        world = World()
+        world.org_visible = False
+        _, scan = Runner(world).scan()
+        saruman = one(scan["spec"]["items"], "ID.9", SARUMAN)
+        self.assertEqual(saruman["verified_state"]["reason"], "ORG_ACCOUNTS_UNKNOWN")
+        self.assertNotEqual(saruman["status"], "ERROR")
+
+    def test_external_access_findings_show_up_after_analyzer_exists(self):
+        world = World()
+        runner = Runner(world)
+        _, scan = runner.scan()
+        self.assertEqual(one(scan["spec"]["items"], "ID.10")["status"], "NOT_APPLICABLE")
+        runner.cycle("apply")   # o ID.1 cria o analyzer de acesso externo
+        _, scan = runner.scan()
+        item = one(scan["spec"]["items"], "ID.10")
+        self.assertEqual(item["verified_state"]["reason"], "EXTERNAL_ACCESS_FOUND")
+        _, plan = runner.plan(runner.scan()[0])
+        self.assertEqual(one(plan["spec"]["items"], "ID.10")["decision"]["type"], "MANUAL")
+
+    def test_config_rules_are_created_tagged_and_verified(self):
+        world = World()
+        runner = Runner(world)
+        _, scan = runner.scan()
+        missing = one(scan["spec"]["items"], "ID.11")["verified_state"]["missing"]
+        self.assertIn("IAM_USER_NO_POLICIES_CHECK", missing)
+        self.assertNotIn("IAM_USER_MFA_ENABLED", missing)   # o Control Tower já tem essa
+        _, code, results = runner.cycle("apply")
+        rule = one([dict(r, resource=r.get("resource")) for r in results["spec"]["results"]], "ID.11")
+        self.assertTrue(rule["ok"] and "VERIFIED" in rule["message"], rule)
+        created = {n: r for n, r in world.config_rules.items() if n.startswith("id-control-plane-")}
+        self.assertEqual(len(created), len(missing))
+        self.assertTrue(all(r["tags"]["ManagedBy"] == "aws-iam-identity-control-plane" for r in created.values()))
+        self.assertEqual(one(runner.scan()[1]["spec"]["items"], "ID.11")["status"], "PASS")
+
+    def test_without_recorder_or_control_tower_is_not_applicable(self):
+        world = World()
+        world.config_recorder = False
+        world.control_tower = False
+        _, scan = Runner(world).scan()
+        items = scan["spec"]["items"]
+        self.assertEqual(one(items, "ID.11")["status"], "NOT_APPLICABLE")
+        self.assertEqual(one(items, "ID.12")["status"], "NOT_APPLICABLE")
+
+    def test_control_tower_gaps_come_with_commands_and_stay_manual(self):
+        world = World()
+        runner = Runner(world)
+        scan_path, scan = runner.scan()
+        state = one(scan["spec"]["items"], "ID.12")["verified_state"]
+        self.assertEqual(state["reason"], "MISSING_CONTROL_TOWER_CONTROLS")
+        self.assertTrue(state["howToEnable"] and all(c.startswith("aws controltower enable-control") for c in state["howToEnable"]))
+        _, plan = runner.plan(scan_path)
+        self.assertEqual(one(plan["spec"]["items"], "ID.12")["decision"]["type"], "MANUAL")
+        runner.cycle("apply")
+        self.assertFalse([n for s, n, p in world.calls if s == "controltower" and not n.startswith("list_")])
+
+
+class PolicyRules(unittest.TestCase):
+    """Pasta policies/: cada YAML vira um controle MANUAL no próximo scan."""
+
+    def test_repo_rules_flag_the_lab(self):
+        runner = Runner(World())
+        scan_path, scan = runner.scan()
+        items = scan["spec"]["items"]
+        self.assertEqual(one(items, "POL.1", PIPPIN)["verified_state"]["reason"], "POLICY_RULE_MATCHED")
+        self.assertEqual(one(items, "POL.1", BOROMIR)["status"], "PASS")   # admin total já é o ID.3
+        self.assertEqual(one(items, "POL.4", EAGLES)["status"], "FAIL")
+        self.assertEqual(one(items, "POL.4", ELROND)["status"], "PASS")
+        _, plan = runner.plan(scan_path)
+        self.assertEqual(one(plan["spec"]["items"], "POL.1", PIPPIN)["decision"]["type"], "MANUAL")
+
+    def test_new_policy_file_is_picked_up_on_next_scan(self):
+        tmp = tempfile.mkdtemp()
+        rules = rules_with(tmp)
+        write_yaml(os.path.join(tmp, "policies", "POL.9-iam-create-user.yaml"), {
+            "id": "POL.9", "title": "Pode criar usuário IAM", "document": "identity", "applies_to": ["role"],
+            "match": {"actions_any": ["iam:CreateUser"]}})
+        _, scan = Runner(World(), rules=rules).scan()
+        self.assertEqual(one(scan["spec"]["items"], "POL.9", PIPPIN)["status"], "FAIL")
+        self.assertEqual(one(scan["spec"]["items"], "POL.9", GOLLUM)["status"], "PASS")
+
+    def test_disabled_policy_file_is_skipped(self):
+        tmp = tempfile.mkdtemp()
+        rules = rules_with(tmp)
+        path = os.path.join(tmp, "policies", "POL.1-assume-any-role.yaml")
+        doc = load_yaml(path)
+        doc["enabled"] = False
+        write_yaml(path, doc)
+        _, scan = Runner(World(), rules=rules).scan()
+        self.assertFalse(find(scan["spec"]["items"], "POL.1"))
+
+    def test_invalid_policy_files_are_refused(self):
+        from lib.rules import RulesError, load_rules
+        bad = [
+            {"document": "resource", "match": {"actions_any": ["s3:*"]}},
+            {"document": "trust", "applies_to": ["user"], "match": {"principals_aws_any": ["*"]}},
+            {"document": "identity", "match": {"wildcard": True}},
+            {"document": "identity", "match": {}},
+            {"document": "identity", "decision": "AUTO", "match": {"actions_any": ["*"]}},
+        ]
+        for i, rule in enumerate(bad):
+            tmp = tempfile.mkdtemp()
+            rules = rules_with(tmp)
+            write_yaml(os.path.join(tmp, "policies", "POL.99-bad.yaml"), {"id": "POL.99", "title": "ruim", **rule})
+            with self.assertRaises(RulesError, msg=str(i)):
+                load_rules(rules)
+
+    def test_boundary_is_read_from_policies_folder(self):
+        doc = policies.boundary_document("aws")
+        with open(os.path.join(REPO, "policies", "boundaries", "id-control-plane-boundary.json"), encoding="utf-8") as f:
+            self.assertEqual(json.loads(f.read().replace("${Partition}", "aws"))["Statement"][0]["Sid"], doc["Statement"][0]["Sid"])
 
 
 class SimpleCommands(unittest.TestCase):

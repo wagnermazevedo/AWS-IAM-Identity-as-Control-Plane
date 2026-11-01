@@ -22,8 +22,10 @@ O Gollum fica parado. O IAM leva até umas 4 horas para mostrar o último uso: r
   python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/99_iam_lab_setup.py --region us-east-1 --destroy   # desfaz tudo
 
 O --destroy tira a quarentena (AWSDenyAll + tags) e o boundary do módulo das roles do lab, apaga a stack,
-apaga a policy id-control-plane-boundary (só se tiver a tag ManagedBy e ninguém mais usar) e restaura a
-política de senha que a conta tinha antes do primeiro 99. O analyzer id-control-plane-analyzer fica: é gratuito.
+apaga a policy id-control-plane-boundary (só se tiver a tag ManagedBy e ninguém mais usar), apaga as regras
+do AWS Config id-control-plane-… (só as com a tag ManagedBy) e restaura a política de senha que a conta
+tinha antes do primeiro 99. O analyzer id-control-plane-analyzer fica: é gratuito. Os controles do Control
+Tower nunca são tocados.
 """
 
 import argparse
@@ -207,6 +209,21 @@ def delete_module_boundary(c, account, region):
     print(f"[OK] Policy {MODULE_BOUNDARY} apagada")
 
 
+def delete_module_config_rules(c):
+    cfg = c["config"]
+    names = []
+    for page in cfg.get_paginator("describe_config_rules").paginate():
+        for rule in page.get("ConfigRules", []):
+            if not rule["ConfigRuleName"].startswith("id-control-plane-"):
+                continue
+            tags = {t["Key"]: t["Value"] for t in cfg.list_tags_for_resource(ResourceArn=rule["ConfigRuleArn"]).get("Tags", [])}
+            if tags.get(MANAGED_TAG_KEY) == MANAGED_TAG_VALUE:
+                cfg.delete_config_rule(ConfigRuleName=rule["ConfigRuleName"])
+                names.append(rule["ConfigRuleName"])
+    if names:
+        print(f"[OK] {len(names)} regra(s) do AWS Config do módulo apagada(s)")
+
+
 def destroy(c, account, region):
     undo_role_changes(c, region)
     if describe_stack(c["cloudformation"]):
@@ -216,6 +233,7 @@ def destroy(c, account, region):
     else:
         print(f"[OK] Stack {STACK} não existia")
     delete_module_boundary(c, account, region)
+    delete_module_config_rules(c)
     restore_password_policy(c["iam"])
     print(f"[INFO] O analyzer {MODULE_ANALYZER}, se existir, fica: é gratuito e útil. Para apagar:")
     print(f"       aws accessanalyzer delete-analyzer --analyzer-name {MODULE_ANALYZER} --region {region}")
@@ -254,7 +272,7 @@ def main():
     args = parser.parse_args()
 
     sess = session(args.profile, args.region)
-    c = {svc: client(sess, svc) for svc in ("cloudformation", "iam", "sts")}
+    c = {svc: client(sess, svc) for svc in ("cloudformation", "iam", "sts", "config")}
     account = c["sts"].get_caller_identity()["Account"]
     if args.list:
         show(c, args.region)

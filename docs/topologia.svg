@@ -17,7 +17,7 @@
 <text x="70" y="284">stack id-control-plane-lab</text><text x="70" y="302">guarda a senha de antes</text><text x="70" y="320">"aquece" as roles</text><text x="70" y="338">menos o Gollum</text>
 <rect x="256" y="238" width="180" height="112" rx="10" fill="#e8f5ee" stroke="#2e9e62" stroke-width="1.6"/>
 <text x="270" y="262" font-size="14.5" font-weight="700" fill="#14532d">00 · Scan</text>
-<text x="270" y="284">só leitura</text><text x="270" y="302">detalhes só de quem</text><text x="270" y="320">está no escopo</text><text x="270" y="338">ID.1 a ID.8</text>
+<text x="270" y="284">só leitura</text><text x="270" y="302">detalhes só de quem</text><text x="270" y="320">está no escopo</text><text x="270" y="338">ID.1 a ID.12 + POL.x</text>
 <rect x="456" y="238" width="180" height="112" rx="10" fill="#e8f5ee" stroke="#2e9e62" stroke-width="1.6"/>
 <text x="470" y="262" font-size="14.5" font-weight="700" fill="#14532d">01 · Plan</text>
 <text x="470" y="284">identity_map.yaml</text><text x="470" y="302">+ controls/ID.N.yaml</text><text x="470" y="320">AUTO · MANUAL</text><text x="470" y="338">EXCEPTION · NO_ACTION</text>
@@ -58,8 +58,9 @@
 <text x="718" y="526">ID.4 · console sem MFA (MANUAL)</text>
 <text x="718" y="546">ID.7 · id-lab-pippin sem boundary</text>
 <text x="718" y="564">      (AUTO: id-control-plane-boundary)</text>
-<text x="718" y="584">ID.8 · trust policy aberta (MANUAL)</text>
-<text x="718" y="618" fill="#6b7280">ID.4 e ID.8 só nos testes offline</text>
+<text x="718" y="584">ID.8 · trust aberta · ID.9 · fora da org</text>
+<text x="718" y="602">ID.10–12 · Analyzer, Config, Control Tower</text>
+<text x="718" y="620" fill="#6b7280">policies/*.yaml relido a cada scan</text>
 </g>
 <text x="32" y="684" font-size="13" fill="#374151">Política de identidade diz o que pode  ·  boundary é o limite da role  ·  SCP é o teto da conta (ep. 3)  ·  Deny explícito vence</text>
 <text x="32" y="708" font-size="13" fill="#374151">Saídas versionadas em outputs/&lt;data-hora&gt;/: YAML (plan), JSON (verdade), CSV (Athena), summary.md (gente)</text>
