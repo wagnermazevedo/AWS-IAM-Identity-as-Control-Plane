@@ -1,0 +1,36 @@
+apiVersion: identity.shcp/v1
+kind: IdentityMap
+
+# Mapa declarativo de identidade: para cada controle, o destino já está
+# decidido antes do problema aparecer.
+#   AUTO   -> o remediate corrige, confere de novo e marca VERIFIED
+#   MANUAL -> fica para revisão humana, com motivo e runbook
+# EXCEPTION não se declara aqui: vem da tag de exceção na própria identidade.
+#
+# Regra do módulo: nada é apagado. Tirar privilégio de alguém é sempre MANUAL,
+# porque quebrar o acesso de uma pessoa em produção é pior do que o risco por mais um dia.
+
+# Escopo: QUEM o módulo pode tocar. Por segurança, o padrão são só os usuários
+# e roles do laboratório (scripts/99_iam_lab_setup.py), com TODAS as tags abaixo.
+#   mode: tagged -> só usuários e roles com as tags de `tag` (padrão)
+#   mode: all    -> todas as identidades da conta. Use com calma:
+#                   rode o dry-run e leia o plano antes de qualquer apply.
+# Os controles de conta (ID.1 e ID.2) valem para a conta inteira, como o S3.1 do ep. 2.
+# Os permission sets do IAM Identity Center são sempre lidos e só reportados (ID.3 é MANUAL).
+targets:
+  mode: tagged
+  tag:
+    id-lab: "true"
+
+# Uma identidade com esta tag não é corrigida, mas também não é ignorada: vira
+# EXCEPTION no plano, com justificativa (valor da tag) e dono (tag de dono).
+# Exceção sem dono volta para MANUAL.
+exception:
+  tag_key: id-exception
+  owner_tag_key: exception-owner
+
+# Um arquivo por controle em config/controls/. Para adicionar um controle,
+# crie config/controls/ID.N.yaml; o scan e o plan leem todos automaticamente.
+# Para desligar um controle sem apagar o arquivo, use `enabled: false` nele.
+include:
+  - controls/*.yaml

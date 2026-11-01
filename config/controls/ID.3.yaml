@@ -1,0 +1,11 @@
+id: ID.3
+title: "Usuário, role ou permission set com AdministratorAccess ou *:*"
+decision: MANUAL
+securityhub_id: IAM.1
+severity: HIGH
+reason: "Quem tem o anel: trocar por política de menor privilégio exige saber o que a identidade realmente usa (Access Advisor / last accessed). Tirar sem olhar quebra o acesso"
+runbook: "https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_last-accessed.html"
+note: "Permission sets do Control Tower (AWSAdministratorAccess e afins) são só reportados, nunca alterados."
+mitre:
+  - T1078.004  # Valid Accounts: Cloud Accounts
+  - T1098      # Account Manipulation

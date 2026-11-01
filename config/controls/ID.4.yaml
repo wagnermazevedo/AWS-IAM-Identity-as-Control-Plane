@@ -1,0 +1,9 @@
+id: ID.4
+title: "Usuário com senha de console e sem MFA"
+decision: MANUAL
+securityhub_id: IAM.5
+severity: HIGH
+reason: "O MFA é do usuário (o dispositivo é dele). O caminho certo é habilitar o MFA ou migrar a pessoa para o IAM Identity Center"
+runbook: "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_enable.html"
+mitre:
+  - T1078.004  # Valid Accounts: Cloud Accounts

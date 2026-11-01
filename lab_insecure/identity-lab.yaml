@@ -1,0 +1,125 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  AWS IAM & Identity as Control Plane - laboratório INSEGURO de propósito (stack id-control-plane-lab).
+  Use SOMENTE numa conta de testes. Tudo leva a tag id-lab=true. Custo: zero (IAM é gratuito).
+  Nenhuma role aqui pode ser assumida de fora da conta, e o usuário não tem senha nem chave.
+
+Resources:
+  # Boundary do próprio laboratório: as identidades que JÁ nascem com limite (só o Pippin fica sem).
+  # Por isso o Boromir e o Legolas têm AdministratorAccess na política, mas só leem IAM de verdade.
+  LabBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: id-lab-boundary
+      Description: Boundary do laboratorio id-lab (so leitura de IAM e STS)
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: LabCeiling
+            Effect: Allow
+            Action: ["iam:Get*", "iam:List*", "sts:GetCallerIdentity"]
+            Resource: "*"
+
+  # ID.3: "um anel para a todos governar". AdministratorAccess, assumível só pela própria conta.
+  Boromir:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: id-lab-boromir
+      Description: "id-lab: admin so para resolver rapido (ID.3)"
+      PermissionsBoundary: !Ref LabBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
+  # ID.6: "meu precioso". Ninguém usa, mas continua agarrada ao acesso.
+  Gollum:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: id-lab-gollum
+      Description: "id-lab: role esquecida, sem uso (ID.6)"
+      PermissionsBoundary: !Ref LabBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
+  # ID.7: o Pippin, sem boundary. Curioso, mexe em tudo que a política deixar.
+  Pippin:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: id-lab-pippin
+      Description: "id-lab: role sem permissions boundary (ID.7)"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
+      Policies:
+        - PolicyName: id-lab-pippin-curious
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CuriousAboutIam
+                Effect: Allow
+                Action: ["iam:CreateUser", "iam:CreateAccessKey"]
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:user/id-lab-*"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
+  # EXCEPTION: o Legolas. Admin com justificativa e dono (com o boundary do lab, para não ser admin de verdade).
+  Legolas:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: id-lab-legolas
+      Description: "id-lab: break-glass com excecao documentada"
+      PermissionsBoundary: !Ref LabBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+        - {Key: id-exception, Value: "Break-glass revisado trimestralmente"}
+        - {Key: exception-owner, Value: identity-team}
+
+  # ID.5: o Merry, com política anexada direto no usuário. Sem senha e sem chave.
+  Merry:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: id-lab-merry
+      PermissionsBoundary: !Ref LabBoundary
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
+Outputs:
+  Roles:
+    Value: id-lab-boromir, id-lab-gollum, id-lab-pippin, id-lab-legolas
+  User:
+    Value: id-lab-merry

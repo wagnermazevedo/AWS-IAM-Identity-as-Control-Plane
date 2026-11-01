@@ -1,0 +1,12 @@
+id: ID.1
+title: "IAM Access Analyzer de acesso externo habilitado na região"
+decision: AUTO
+action: analyzer_create
+securityhub_id: IAM.28
+severity: MEDIUM
+params:
+  # Analyzer do tipo ACCOUNT: gratuito. O de acesso não utilizado é pago e fica de fora.
+  analyzer_name: id-control-plane-analyzer
+note: "O Olho que vigia, do lado do bem: mostra o que está aberto para fora da conta (buckets, roles, chaves, filas)."
+mitre:
+  - T1087      # Account Discovery (o atacante faz; o analyzer mostra antes)
