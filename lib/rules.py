@@ -9,6 +9,21 @@ Cada arquivo incluído descreve UM controle:
     decision: AUTO
     action: role_attach_boundary
 
+A lista `policies` aponta para a pasta policies/ (padrões relativos à pasta do mapa).
+Cada arquivo ali é uma regra declarativa sobre os documentos de política (identidade
+ou trust) e vira um controle MANUAL, sem escrever Python:
+
+    id: POL.1
+    title: "Política que deixa assumir qualquer role"
+    document: identity          # identity ou trust
+    applies_to: [user, role]    # user, role, permissionset
+    match:
+      actions_any: ["sts:AssumeRole"]
+      resources_any: ["*"]
+      without_condition_keys: ["aws:ResourceOrgID"]
+
+A pasta é lida de novo a cada execução: arquivo novo, controle novo.
+
 Controles também podem ficar direto em `controls:` no próprio mapa. Um mesmo ID
 definido duas vezes é erro, para ninguém sobrescrever um controle sem perceber.
 """
@@ -57,6 +72,33 @@ def _check_targets(doc: Dict[str, Any], source: str) -> Dict[str, Any]:
     return {"mode": mode, "tag": tag}
 
 
+POLICY_DOCUMENTS = ("identity", "trust")
+POLICY_KINDS = ("user", "role", "permissionset")
+
+
+def _policy_rule(control_id: str, rule: Dict[str, Any], source: str) -> Dict[str, Any]:
+    """Valida uma regra de policies/ e devolve o controle MANUAL equivalente."""
+    from lib.policies import MATCH_KEYS
+    document = rule.get("document", "identity")
+    if document not in POLICY_DOCUMENTS:
+        raise RulesError(f"{source}: document={document!r}; use {', '.join(POLICY_DOCUMENTS)}")
+    applies = rule.get("applies_to") or (["role"] if document == "trust" else ["user", "role"])
+    bad = [k for k in applies if k not in POLICY_KINDS or (document == "trust" and k != "role")]
+    if bad:
+        raise RulesError(f"{source}: applies_to com {bad}; trust só vale para role, identity para {', '.join(POLICY_KINDS)}")
+    match = rule.get("match") or {}
+    unknown = [k for k in match if k not in MATCH_KEYS]
+    if not match or unknown:
+        raise RulesError(f"{source}: match vazio ou com chave desconhecida {unknown}; use {', '.join(MATCH_KEYS)}")
+    if rule.get("decision", "MANUAL") != "MANUAL":
+        raise RulesError(f"{source}: regra de policies/ é sempre MANUAL (ela aponta o problema; quem corrige é o dono)")
+    out = {k: v for k, v in rule.items() if k not in ("document", "applies_to", "match")}
+    out["decision"] = "MANUAL"
+    out.setdefault("reason", "Regra declarativa da pasta policies/")
+    out["policy"] = {"document": document, "applies_to": list(applies), "match": match}
+    return out
+
+
 def load_rules(path: str) -> Dict[str, Any]:
     """Devolve o mapa com `controls` já juntando os inline e os incluídos.
 
@@ -83,6 +125,16 @@ def load_rules(path: str) -> Dict[str, Any]:
             if rule.pop("enabled", True) is False:
                 continue
             _add(controls, origin, rule.pop("id", None), rule, rel)
+            included.append(rel)
+
+    for pattern in doc.get("policies") or []:
+        for f in sorted(glob.glob(os.path.join(base, pattern))):
+            rel = os.path.relpath(f, base)
+            rule = dict(load_yaml(f) or {})
+            if rule.pop("enabled", True) is False:
+                continue
+            control_id = rule.pop("id", None)
+            _add(controls, origin, control_id, _policy_rule(control_id, rule, rel), rel)
             included.append(rel)
 
     doc["controls"] = controls

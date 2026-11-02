@@ -80,6 +80,7 @@ Este repositório resolve isso com o mesmo contrato de sempre, scan, plan e reme
 | **Quem tem o anel?** | Privilégio demais: AdministratorAccess e `*:*` em usuários, roles e permission sets, e permissão anexada direto na pessoa | ID.3 (o Boromir) e ID.5 (a Sociedade do Anel) |
 | **Quem ainda usa?** | A role esquecida, que ninguém usa mas que continua com acesso | ID.6 (o Gollum) |
 | **Quem vigia?** | IAM Access Analyzer, política de senha, MFA, permissions boundary e trust policy | ID.1, ID.2, ID.4 (o Sam), ID.7 (o Gandalf na ponte) e ID.8 (o Saruman) |
+| **Em quem confiamos?** | Trust policy e acesso cross-account fora da organização, com o AWS Config e o Control Tower de guarda para o excesso não voltar | ID.9 a ID.12 e a pasta `policies/` (POL.1 a POL.4) |
 
 ### Usuário IAM ou Identity Center?
 
@@ -99,10 +100,21 @@ Os IDs são `ID.x` para não colidir com os `IAM.x` do Security Hub (a coluna da
 | ID.6 | Role sem uso há mais de `unused_days` (padrão 90) | AUTO | Quarentena: anexa a `AWSDenyAll` e a tag `quarantined-by` (reversível) |
 | ID.7 | Role do escopo sem permissions boundary | AUTO | Anexa o boundary `id-control-plane-boundary`, criado pelo módulo com a tag `ManagedBy` |
 | ID.8 | Trust policy com `Principal "*"` ou conta externa sem `sts:ExternalId` | MANUAL | Runbook: restringir o principal e exigir ExternalId |
+| ID.9 | Trust policy que confia em conta **fora da organização** | MANUAL | Runbook: confirmar o parceiro (lista `trusted_accounts`), exigir ExternalId ou usar `aws:PrincipalOrgID` |
+| ID.10 | Achados **ativos** de acesso externo no IAM Access Analyzer (buckets, chaves KMS, roles, filas...) | MANUAL | Lista os achados com recurso, principal e ações / IAM.28 |
+| ID.11 | Regras do **AWS Config** para identidade ativas (detecção contínua entre um scan e outro) | AUTO | Cria as regras gerenciadas que faltam como `id-control-plane-<regra>`, com a tag `ManagedBy` |
+| ID.12 | Controles de identidade do **Control Tower** habilitados na OU da conta | MANUAL | Só lê: mostra o que falta e o comando `aws controltower enable-control` pronto (governança é o ep. 3) |
+| POL.1 a POL.4 | Regras declarativas da pasta `policies/`: `sts:AssumeRole` em `*`, `iam:PassRole` em `*`, caminhos de escalada e trust do GitHub Actions sem `sub` | MANUAL | Aponta a política e o `Sid` do statement |
 
 **Por que tirar privilégio é MANUAL?** Porque quebrar o acesso de alguém em produção é pior do que o risco por mais um dia. O módulo mostra quem tem o anel, com o caminho (direto, inline ou pelo grupo), e você decide com o dono. Para descobrir o que a identidade realmente usa, o IAM tem o **último acesso por serviço** (Access Advisor), gratuito, no console de cada usuário e role.
 
 **O que o boundary corta.** O `id-control-plane-boundary` deixa tudo até o teto, menos três famílias de ação, mesmo que a política da role peça: escalada de privilégio (`iam:CreateUser`, `iam:CreateAccessKey`, `iam:Attach*Policy`, `iam:Put*Policy`, `iam:CreatePolicyVersion`, `iam:UpdateAssumeRolePolicy`, mexer em boundary), o reino (`organizations:*`, `account:*`) e o apagamento de provas (`cloudtrail:StopLogging`, `guardduty:DeleteDetector`, `config:StopConfigurationRecorder` e afins). O boundary não dá permissão nenhuma sozinho: a role continua precisando da própria política.
+
+**Trust e cross-account.** O ID.8 olha a forma da trust policy (curinga, ExternalId). O ID.9 olha **quem** está do outro lado: lê as contas da organização (`organizations:ListAccounts`, na conta de gerenciamento ou na administradora delegada) e aponta toda conta de fora. Statement com `aws:PrincipalOrgID` já está restrito à organização e não conta. Em conta membro, sem essa permissão, o ID.9 avisa `ORG_ACCOUNTS_UNKNOWN` e usa só a lista `trusted_accounts` do `config/controls/ID.9.yaml`. O ID.10 completa o outro lado da moeda: não é quem eu deixo entrar nas **minhas roles**, é quem de fora enxerga os **meus recursos**, segundo o Access Analyzer que o ID.1 liga.
+
+**Config e Control Tower: para o excesso não voltar.** O scan é uma foto; o AWS Config é a câmera ligada. O ID.11 cria, se faltarem, as regras gerenciadas do Config para identidade (admin em policy, inline, política direto no usuário, access key do root, MFA no console). Uma regra que já existe com o mesmo identificador, inclusive a do Control Tower ou do Security Hub, conta como presente. Sem o Config gravando na região, o ID.11 fica `NOT_APPLICABLE` (quem liga o Config é o ep. 3). O ID.12 confere os controles de identidade do Control Tower na OU da conta e **nunca habilita nada**: mostra o que falta e o comando pronto, para quem cuida da governança rodar na conta de gerenciamento. Sem landing zone, `NOT_APPLICABLE`.
+
+**A pasta `policies/`.** Cada arquivo YAML em `policies/` vira um controle MANUAL, relido a cada scan: arquivo novo, controle novo, sem escrever Python. Já vêm quatro (POL.1 a POL.4) e o formato está em [policies/README.md](policies/README.md). O permissions boundary do ID.7 também mora ali (`policies/boundaries/id-control-plane-boundary.json`): mudou o arquivo, mudou o teto que o módulo cria.
 
 **Permission sets.** O ID.3 lê os permission sets do IAM Identity Center (só leitura), se o scan rodar na conta de gerenciamento ou na administradora delegada, na região do Identity Center. Em outra conta, a lista simplesmente vem vazia. Os permission sets que o Control Tower cria (`AWSAdministratorAccess`, `AWSPowerUserAccess` e afins) são **só reportados, nunca alterados**: mesma regra das SCPs do Control Tower no episódio 3.
 
@@ -149,12 +161,12 @@ Digite `LAB` para confirmar. O script 99 guarda a política de senha atual da co
 | Role `id-lab-boromir` | `AdministratorAccess` "só para resolver rápido", assumível só pela própria conta | ID.3 |
 | Usuário `id-lab-merry` | Política gerenciada anexada direto no usuário (sem senha e sem chave) | ID.5 |
 | Role `id-lab-gollum` | Ninguém usa | ID.6 |
-| Role `id-lab-pippin` | Sem permissions boundary, com uma política curiosa (`iam:CreateUser` em `user/id-lab-*`) | ID.7 |
+| Role `id-lab-pippin` | Sem permissions boundary, com uma política curiosa (`iam:CreateUser` em `user/id-lab-*` e `sts:AssumeRole` em `*`) | ID.7 e POL.1 |
 | Role `id-lab-legolas` | `AdministratorAccess` com `id-exception` e `exception-owner=identity-team` | EXCEPTION |
 
 Para o lab não virar um risco de verdade, todas as identidades menos o Pippin nascem com o boundary `id-lab-boundary`, que só deixa ler IAM. O Boromir e o Legolas **têm** AdministratorAccess na política (é o que o ID.3 enxerga), mas não conseguem fazer nada de admin.
 
-Ficam de fora do lab, e são cobertos só pelos testes offline: o **ID.4**, porque criar um usuário com senha de console seria um risco real, e o **ID.8**, porque exigiria outra conta.
+Ficam de fora do lab, e são cobertos só pelos testes offline: o **ID.4**, porque criar um usuário com senha de console seria um risco real, e o **ID.8** e o **ID.9**, porque exigiriam outra conta, e o **POL.4**, porque exigiria um provedor OIDC do GitHub na conta. O ID.10, o ID.11 e o ID.12 olham a conta de verdade: o resultado depende de ela ter recursos compartilhados, o Config gravando e o Control Tower.
 
 Depois de criar, o 99 assume o Boromir, o Pippin e o Legolas uma vez, para eles ganharem "último uso". O Gollum fica parado. O IAM pode levar algumas horas para mostrar o último uso, então **rode o 99 bem antes de gravar** ou de testar o ID.6. Para só ver o estado, sem mudar nada:
 
@@ -229,6 +241,8 @@ bash ~/AWS-IAM-Identity-as-Control-Plane/test-control-plane.sh AWS-IAM-Identity-
 
 O caminho é sempre o mesmo, em cinco passos (o ID.7 é um bom modelo):
 
+**Atalho para regra de política.** Se o controle novo é "a política (ou a trust policy) não pode ter tal statement", nem precisa de Python: crie um YAML em `policies/` (veja [policies/README.md](policies/README.md)) e rode o scan de novo.
+
 1. **Declare o controle.** Crie `config/controls/ID.N.yaml` com `id`, `title`, `decision` e, se for AUTO, a `action` e os `params`. O `include` do mapa já lê o arquivo novo. Só com esse arquivo, o scan já avisa `ERROR NO_CHECK`, porque falta o próximo passo.
 2. **Ensine o scanner.** Em `scanner/checks.py`, uma função `check_...` que devolve `(status, estado)`, registrada em `CHECKS` com o tipo (`user`, `role`, `permissionset`, `account` ou `principal`), e uma linha em `EXPECTED`.
 3. **Escreva a correção.** Se for AUTO, crie `remediate/<acao>.py`, sempre respeitando o dry-run, e registre no `REGISTRY` do `remediate/__init__.py`. O `remediate/engine.py` cuida do resto: escopo, exceção, NOOP e `VERIFIED`.
@@ -257,14 +271,14 @@ O modo gravação vem **ligado por padrão**. No terminal, no `summary.md` e nos
 
 ### Permissões necessárias
 
-- **Scan:** `iam:ListUsers`, `iam:ListUserTags`, `iam:ListAttachedUserPolicies`, `iam:ListUserPolicies`, `iam:GetUserPolicy`, `iam:ListGroupsForUser`, `iam:ListAttachedGroupPolicies`, `iam:ListGroupPolicies`, `iam:GetGroupPolicy`, `iam:GetLoginProfile`, `iam:ListMFADevices`, `iam:ListRoles`, `iam:ListRoleTags`, `iam:GetRole`, `iam:ListAttachedRolePolicies`, `iam:ListRolePolicies`, `iam:GetRolePolicy`, `iam:GetPolicy`, `iam:GetPolicyVersion`, `iam:GetAccountPasswordPolicy`, `access-analyzer:ListAnalyzers`, `sso:ListInstances`, `sso:ListPermissionSets`, `sso:DescribePermissionSet`, `sso:ListTagsForResource`, `sso:ListManagedPoliciesInPermissionSet`, `sso:GetInlinePolicyForPermissionSet` e `sts:GetCallerIdentity`.
-- **Apply:** além das de scan, `access-analyzer:CreateAnalyzer`, `access-analyzer:TagResource`, `iam:CreateServiceLinkedRole` (o analyzer usa uma), `iam:UpdateAccountPasswordPolicy`, `iam:AttachRolePolicy`, `iam:TagRole`, `iam:CreatePolicy`, `iam:TagPolicy`, `iam:ListPolicyTags` e `iam:PutRolePermissionsBoundary`.
+- **Scan:** `iam:ListUsers`, `iam:ListUserTags`, `iam:ListAttachedUserPolicies`, `iam:ListUserPolicies`, `iam:GetUserPolicy`, `iam:ListGroupsForUser`, `iam:ListAttachedGroupPolicies`, `iam:ListGroupPolicies`, `iam:GetGroupPolicy`, `iam:GetLoginProfile`, `iam:ListMFADevices`, `iam:ListRoles`, `iam:ListRoleTags`, `iam:GetRole`, `iam:ListAttachedRolePolicies`, `iam:ListRolePolicies`, `iam:GetRolePolicy`, `iam:GetPolicy`, `iam:GetPolicyVersion`, `iam:GetAccountPasswordPolicy`, `access-analyzer:ListAnalyzers`, `sso:ListInstances`, `sso:ListPermissionSets`, `sso:DescribePermissionSet`, `sso:ListTagsForResource`, `sso:ListManagedPoliciesInPermissionSet`, `sso:GetInlinePolicyForPermissionSet`, `access-analyzer:ListFindings`, `organizations:ListAccounts`, `organizations:ListParents`, `organizations:DescribeOrganization`, `config:DescribeConfigurationRecorders`, `config:DescribeConfigRules`, `controltower:ListLandingZones`, `controltower:ListEnabledControls` e `sts:GetCallerIdentity`. Sem as de `organizations` e `controltower` (conta membro), o ID.9 e o ID.12 avisam e seguem.
+- **Apply:** além das de scan, `access-analyzer:CreateAnalyzer`, `access-analyzer:TagResource`, `iam:CreateServiceLinkedRole` (o analyzer usa uma), `iam:UpdateAccountPasswordPolicy`, `iam:AttachRolePolicy`, `iam:TagRole`, `iam:CreatePolicy`, `iam:TagPolicy`, `iam:ListPolicyTags`, `iam:PutRolePermissionsBoundary`, `config:PutConfigRule` e `config:TagResource`.
 - **Script 03:** `iam:GetRole` e `iam:SimulatePrincipalPolicy`.
-- **Laboratório:** `cloudformation:*` na stack do lab, a criação e a exclusão das roles, do usuário e da policy dela, `sts:AssumeRole` nas roles do lab, `iam:DetachRolePolicy`, `iam:UntagRole`, `iam:DeleteRolePermissionsBoundary`, `iam:ListPolicyVersions`, `iam:DeletePolicy` e `iam:DeleteAccountPasswordPolicy`.
+- **Laboratório:** `cloudformation:*` na stack do lab, a criação e a exclusão das roles, do usuário e da policy dela, `sts:AssumeRole` nas roles do lab, `iam:DetachRolePolicy`, `iam:UntagRole`, `iam:DeleteRolePermissionsBoundary`, `iam:ListPolicyVersions`, `iam:DeletePolicy`, `iam:DeleteAccountPasswordPolicy`, `config:ListTagsForResource` e `config:DeleteConfigRule` (só nas regras `id-control-plane-*` com a tag do módulo).
 
 ### Quanto custa
 
-**Zero.** IAM, IAM Identity Center e o Access Analyzer de **acesso externo** são gratuitos. O Access Analyzer de **acesso não utilizado** é pago (por identidade analisada por mês), por isso fica de fora do módulo e entra só como sugestão: ele faz em escala o que o ID.6 faz no lab.
+**Zero.** IAM, IAM Identity Center e o Access Analyzer de **acesso externo** são gratuitos. O Access Analyzer de **acesso não utilizado** é pago (por identidade analisada por mês), por isso fica de fora do módulo e entra só como sugestão: ele faz em escala o que o ID.6 faz no lab. A única exceção é o **ID.11**: as regras do AWS Config cobram por avaliação (centavos numa conta de testes, porque recursos IAM mudam pouco). O `--destroy` apaga as regras que o módulo criou.
 
 ### Testes
 
@@ -273,7 +287,7 @@ cd ~
 python3 -m unittest discover -s ~/AWS-IAM-Identity-as-Control-Plane/tests -v
 ```
 
-Os testes rodam numa conta simulada, sem AWS, e validam cada chamada contra o modelo oficial da API do botocore. Eles cobrem o scan do laboratório sem escrita, as identidades de produção e as roles da AWS fora do escopo, os permission sets (inclusive os do Control Tower, só reportados), a conta sem Identity Center, as decisões do plano, a exceção sem dono, o dry-run sem nenhuma escrita, o apply seguido de um scan com PASS, a segunda rodada sem nada a fazer, o `unused_days: 0`, a senha que nunca afrouxa, o boundary de outro dono, a identidade que saiu do escopo, as roles protegidas com `mode: all`, o plano de outra conta, o script 03, o setup, o `--list` e o `--destroy` do laboratório e o modo gravação. O ID.4 (Frodo, com senha e sem MFA) e o ID.8 (Saruman, com trust para outra conta) só existem aqui.
+Os testes rodam numa conta simulada, sem AWS, e validam cada chamada contra o modelo oficial da API do botocore. Eles cobrem o scan do laboratório sem escrita, as identidades de produção e as roles da AWS fora do escopo, os permission sets (inclusive os do Control Tower, só reportados), a conta sem Identity Center, as decisões do plano, a exceção sem dono, o dry-run sem nenhuma escrita, o apply seguido de um scan com PASS, a segunda rodada sem nada a fazer, o `unused_days: 0`, a senha que nunca afrouxa, o boundary de outro dono, a identidade que saiu do escopo, as roles protegidas com `mode: all`, o plano de outra conta, o script 03, o setup, o `--list` e o `--destroy` do laboratório e o modo gravação. O ID.4 (Frodo, com senha e sem MFA), o ID.8 e o ID.9 (Saruman, com trust para fora da organização; o Elrond, parceiro da casa com ExternalId, passa) e o POL.4 (as Águias, trust do GitHub Actions sem `sub`) só existem aqui. Também cobrem os achados do Access Analyzer depois que o ID.1 liga o analyzer, as regras do Config criadas, verificadas e apagadas no `--destroy`, a conta sem Config e sem Control Tower (`NOT_APPLICABLE`), os comandos do Control Tower sem nenhuma escrita, um arquivo novo em `policies/` lido no scan seguinte, o `enabled: false` e as regras de política inválidas recusadas.
 
 ### Onde fica cada coisa
 
@@ -288,21 +302,22 @@ AWS-IAM-Identity-as-Control-Plane/
 │   └── 99_iam_lab_setup.py            # Monta, lista (--list) e desmonta o laboratório
 ├── config/
 │   ├── identity_map.yaml              # O cérebro: escopo, exceções e include
-│   └── controls/ID.1.yaml … ID.8.yaml # Um arquivo por controle
+│   └── controls/ID.1.yaml … ID.12.yaml # Um arquivo por controle
+├── policies/                          # Regras POL.x relidas a cada scan e o boundary do ID.7
 ├── scanner/
 │   ├── inventory.py                   # Lista e lê usuários, roles e permission sets (só leitura)
-│   └── checks.py                      # Avalia ID.1 a ID.8
+│   └── checks.py                      # Avalia ID.1 a ID.12 e as regras POL.x
 ├── remediate/                         # engine.py (o passo a passo) e uma correção pequena por ação
 ├── lab_insecure/identity-lab.yaml     # CloudFormation da Terra-média
 ├── lib/                               # Clientes AWS, saídas, políticas, escopo, leitor do mapa e mask.py
 ├── tests/                             # Testes offline
 ├── outputs/                           # Saídas de cada execução
-└── docs/                              # Arquitetura, controles, topologia e o desafio ID.9
+└── docs/                              # Arquitetura, controles, topologia e o desafio ID.13
 ```
 
 ### Desafio da semana
 
-Escreva o **ID.9: usuário sem login há 90 dias**, com a senha de console desativada (reversível: o usuário continua existindo e a senha pode voltar). O passo a passo está em [docs/desafio-id9.md](docs/desafio-id9.md). Mande um pull request: os melhores aparecem no próximo episódio. E no final, não esqueça do `--destroy`.
+Escreva o **ID.13: usuário sem login há 90 dias**, com a senha de console desativada (reversível: o usuário continua existindo e a senha pode voltar). O passo a passo está em [docs/desafio-id13.md](docs/desafio-id13.md). Mande um pull request: os melhores aparecem no próximo episódio. E no final, não esqueça do `--destroy`.
 
 ### Próximo episódio
 
@@ -332,6 +347,13 @@ IDs are `ID.x` so they never collide with Security Hub's `IAM.x`.
 | ID.6 | Role unused for more than `unused_days` (default 90) | AUTO | Reversible quarantine: attaches `AWSDenyAll` plus a `quarantined-by` tag |
 | ID.7 | In-scope role without a permissions boundary | AUTO | Attaches `id-control-plane-boundary`, created by the module with the `ManagedBy` tag |
 | ID.8 | Trust policy with `Principal "*"` or an external account without `sts:ExternalId` | MANUAL | Runbook: restrict the principal and require an ExternalId |
+| ID.9 | Trust policy that trusts an account **outside the organization** | MANUAL | Runbook: confirm the partner (`trusted_accounts`), require an ExternalId or use `aws:PrincipalOrgID` |
+| ID.10 | **Active** external access findings in IAM Access Analyzer | MANUAL | Lists findings with resource, principal and actions / IAM.28 |
+| ID.11 | **AWS Config** managed rules for identity in place | AUTO | Creates the missing ones as `id-control-plane-<rule>`, tagged `ManagedBy` |
+| ID.12 | **Control Tower** identity controls enabled on the account's OU | MANUAL | Read-only: shows what is missing and the ready `aws controltower enable-control` command |
+| POL.1–POL.4 | Declarative rules from `policies/`: `sts:AssumeRole` on `*`, `iam:PassRole` on `*`, escalation paths, GitHub Actions trust without `sub` | MANUAL | Points to the policy and statement `Sid` |
+
+**The `policies/` folder** is re-read on every scan: each YAML file there becomes a MANUAL control, no Python needed (format in [policies/README.md](policies/README.md)). The ID.7 boundary lives there too (`policies/boundaries/`). Config rules (ID.11) are the only item with a cost (per evaluation); `--destroy` deletes the ones the module created.
 
 Removing privilege is always MANUAL: breaking someone's access in production is worse than one more day of risk. Permission sets are read-only; the ones Control Tower creates are only reported, never changed.
 
@@ -354,7 +376,7 @@ python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/03_iam_boundary_check.py --r
 python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/99_iam_lab_setup.py --region us-east-1 --destroy
 ```
 
-The lab (stack `id-control-plane-lab`) creates five Middle-earth identities, all tagged `id-lab=true`. ID.4 and ID.8 are covered only by the offline tests. Run the 99 a few hours before testing ID.6: IAM takes a while to show a role's last use. To see ID.6 right away, set `unused_days: 0` in `config/controls/ID.6.yaml`, then set it back to 90. `--destroy` lifts the quarantine, removes the module's boundary, deletes the stack and restores the password policy the account had before.
+The lab (stack `id-control-plane-lab`) creates five Middle-earth identities, all tagged `id-lab=true`. ID.4, ID.8, ID.9 and POL.4 are covered only by the offline tests. Run the 99 a few hours before testing ID.6: IAM takes a while to show a role's last use. To see ID.6 right away, set `unused_days: 0` in `config/controls/ID.6.yaml`, then set it back to 90. `--destroy` lifts the quarantine, removes the module's boundary, deletes the stack and restores the password policy the account had before.
 
 ### Recording mode
 
@@ -370,4 +392,4 @@ Every run writes a new timestamped folder under `outputs/` (YAML, JSON, CSV for 
 
 ### Weekly challenge
 
-Write **ID.9: user with no console login for 90 days**, disabling the console password (reversible). See [docs/desafio-id9.md](docs/desafio-id9.md).
+Write **ID.13: user with no console login for 90 days**, disabling the console password (reversible). See [docs/desafio-id13.md](docs/desafio-id13.md).

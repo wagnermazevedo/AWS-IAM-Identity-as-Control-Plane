@@ -1,0 +1,15 @@
+# As ações que transformam "quase admin" em admin: mexer na própria política ou na trust de alguém.
+id: POL.3
+title: "Política de identidade com caminho de escalada de privilégio em *"
+severity: HIGH
+document: identity
+applies_to: [user, role, permissionset]
+match:
+  actions_any: ["iam:CreatePolicyVersion", "iam:SetDefaultPolicyVersion", "iam:AttachUserPolicy",
+                "iam:AttachRolePolicy", "iam:PutUserPolicy", "iam:PutRolePolicy", "iam:UpdateAssumeRolePolicy",
+                "iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:UpdateLoginProfile"]
+  resources_any: ["*"]
+reason: "Essas ações em * são admin disfarçado. Restrinja o Resource e, para quem precisa delas, use o boundary do ID.7"
+runbook: "https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html"
+mitre:
+  - T1098      # Account Manipulation
