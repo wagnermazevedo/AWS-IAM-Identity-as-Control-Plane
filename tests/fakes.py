@@ -7,7 +7,7 @@ o teste do mesmo jeito que quebraria na AWS.
 World() monta o mesmo cenário do lab_insecure/identity-lab.yaml, mais identidades
 "de produção" sem a tag id-lab, que o módulo nunca pode tocar, e os casos que o lab
 não cria de propósito: usuário com senha de console sem MFA (ID.4) e trust policy
-aberta para outra conta (ID.8).
+para uma conta de fora da organização (ID.9).
 """
 
 import copy
@@ -28,7 +28,11 @@ _REAL = {}
 
 LAB = {"id-lab": "true", "Environment": "lab"}
 ARAGORN, GOLLUM, PIPPIN, GANDALF = "id-lab-aragorn", "id-lab-gollum", "id-lab-pippin", "id-lab-gandalf"
-SARUMAN = "id-lab-saruman"        # só nos testes: trust para conta externa sem ExternalId (ID.8) e fora da org (ID.9)
+ISILDUR, DENETHOR, GALADRIEL = "id-lab-isildur", "id-lab-denethor", "id-lab-galadriel"
+SHELOB, RADAGAST = "id-lab-shelob", "id-lab-radagast"
+SARUMAN, GRIMA, THEODEN = "id-lab-saruman", "id-lab-grima", "id-lab-theoden"   # a cadeia de trust, até o Denethor
+GIMLI, EOWYN = "id-lab-gimli", "id-lab-eowyn"
+SAURON = "id-lab-sauron"          # só nos testes: trust para conta fora da org sem ExternalId (ID.8 e ID.9)
 ELROND = "id-lab-elrond"          # só nos testes: trust para conta da organização, com ExternalId (passa no ID.8 e no ID.9)
 EAGLES = "id-lab-eagles"          # só nos testes: trust do GitHub Actions sem "sub" (POL.4)
 FRODO, BILBO = "id-lab-frodo", "id-lab-bilbo"   # Bilbo só nos testes: senha de console sem MFA (ID.4)
@@ -54,6 +58,12 @@ def trust(principal=None, condition=None):
     if condition:
         stmt["Condition"] = condition
     return {"Version": "2012-10-17", "Statement": [stmt]}
+
+
+def _next_link(role):
+    """Política de um elo da cadeia de trust: só assume o próximo."""
+    return {"Version": "2012-10-17", "Statement": [{"Sid": "NextLink", "Effect": "Allow", "Action": "sts:AssumeRole",
+                                                    "Resource": f"arn:aws:iam::{ACCOUNT}:role/{role}"}]}
 
 
 class _Paginator:
@@ -445,10 +455,23 @@ class World:
             f"arn:aws:iam::{ACCOUNT}:policy/prod-star-policy": {
                 "doc": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "*", "Resource": "*"}]}, "tags": {}},
         }
-        # Cenário do laboratório: só o Gollum nunca foi usado (os outros o 99 "aquece").
+        # Cenário do laboratório: Gollum, Shelob e Radagast nunca foram usados (os outros o 99 "aquece").
         self.roles = {
             ARAGORN: _role(last_used_days=0, tags=LAB, attached=[aws_policy("AdministratorAccess")], boundary=lab_boundary),
+            ISILDUR: _role(last_used_days=0, tags=LAB, attached=[aws_policy("AdministratorAccess")], boundary=lab_boundary),
+            DENETHOR: _role(last_used_days=0, tags=LAB, attached=[aws_policy("AdministratorAccess")], boundary=lab_boundary,
+                            trust_doc=trust(f"arn:aws:iam::{ACCOUNT}:role/{THEODEN}")),
+            SARUMAN: _role(last_used_days=0, tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")],
+                           inline={"id-lab-saruman-whispers": _next_link(GRIMA)},
+                           trust_doc=trust([f"arn:aws:iam::{ACCOUNT}:root", f"arn:aws:iam::{MANAGEMENT}:root"])),
+            GRIMA: _role(last_used_days=0, tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")],
+                         inline={"id-lab-grima-whispers": _next_link(THEODEN)}),
+            THEODEN: _role(last_used_days=0, tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")],
+                           inline={"id-lab-theoden-bewitched": _next_link(DENETHOR)},
+                           trust_doc=trust(f"arn:aws:iam::{ACCOUNT}:role/{GRIMA}")),
             GOLLUM: _role(created_days=200, tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")], boundary=lab_boundary),
+            SHELOB: _role(created_days=200, tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")], boundary=lab_boundary),
+            RADAGAST: _role(created_days=200, tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")], boundary=lab_boundary),
             PIPPIN: _role(last_used_days=0, tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")],
                           inline={"id-lab-pippin-curious": {"Version": "2012-10-17", "Statement": [
                               {"Effect": "Allow", "Action": ["iam:CreateUser", "iam:CreateAccessKey"],
@@ -457,7 +480,10 @@ class World:
             GANDALF: _role(last_used_days=0, tags={**LAB, "id-exception": "Break-glass revisado trimestralmente",
                                                    "exception-owner": "identity-team"},
                            attached=[aws_policy("AdministratorAccess")], boundary=lab_boundary),
-            SARUMAN: _role(last_used_days=1, tags=LAB, boundary=lab_boundary, trust_doc=trust(f"arn:aws:iam::{OUTSIDER}:root")),
+            GALADRIEL: _role(last_used_days=0, tags={**LAB, "id-exception": "Auditoria anual com janela aprovada",
+                                                     "exception-owner": "audit-team"},
+                             attached=[aws_policy("AdministratorAccess")], boundary=lab_boundary),
+            SAURON: _role(last_used_days=1, tags=LAB, boundary=lab_boundary, trust_doc=trust(f"arn:aws:iam::{OUTSIDER}:root")),
             ELROND: _role(last_used_days=1, tags=LAB, boundary=lab_boundary,
                           trust_doc=trust(f"arn:aws:iam::{PARTNER}:root", {"StringEquals": {"sts:ExternalId": "rivendell"}})),
             EAGLES: _role(last_used_days=1, tags=LAB, boundary=lab_boundary, trust_doc={"Version": "2012-10-17", "Statement": [{
@@ -471,6 +497,8 @@ class World:
         }
         self.users = {
             FRODO: _user(tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")]),
+            GIMLI: _user(tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")]),
+            EOWYN: _user(tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")]),
             BILBO: _user(tags=LAB, console=True, groups=["id-lab-fellowship"]),
             PROD_USER: _user(attached=[aws_policy("AdministratorAccess")], console=True),
         }

@@ -2,11 +2,24 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: >
   AWS IAM & Identity as Control Plane - laboratório INSEGURO de propósito (stack id-control-plane-lab).
   Use SOMENTE numa conta de testes. Tudo leva a tag id-lab=true. Custo: zero (IAM é gratuito).
-  Nenhuma role aqui pode ser assumida de fora da conta, e o usuário não tem senha nem chave.
+  Nenhum usuário tem senha nem chave. Só o Saruman confia em outra conta, e só numa conta da
+  própria organização (a de gerenciamento, que o 99 descobre sozinho).
+
+Parameters:
+  SarumanAllyAccount:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([0-9]{12})?$"
+    Description: >
+      Conta da SUA organização em que o Saruman confia sem sts:ExternalId (ID.8). O 99 passa a conta
+      de gerenciamento da organização. Vazio: o Saruman só confia na própria conta e passa no ID.8.
+
+Conditions:
+  HasAlly: !Not [!Equals [!Ref SarumanAllyAccount, ""]]
 
 Resources:
-  # Boundary do próprio laboratório: as identidades que JÁ nascem com limite (só o Pippin fica sem).
-  # Por isso o Aragorn e o Gandalf têm AdministratorAccess na política, mas só leem IAM de verdade.
+  # Boundary do próprio laboratório: só leitura de IAM. Quem é admin no lab nasce com ele,
+  # então o AdministratorAccess aparece no ID.3, mas ninguém consegue fazer nada de admin.
   LabBoundary:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -20,7 +33,9 @@ Resources:
             Action: ["iam:Get*", "iam:List*", "sts:GetCallerIdentity"]
             Resource: "*"
 
-  # ID.3: "um anel para a todos governar". AdministratorAccess, assumível só pela própria conta.
+  # ---- ID.3: quem tem o Um Anel (AdministratorAccess, com o boundary do lab) ----------------
+
+  # "Só para resolver rápido". Assumível só pela própria conta.
   Aragorn:
     Type: AWS::IAM::Role
     Properties:
@@ -39,7 +54,136 @@ Resources:
         - {Key: id-lab, Value: "true"}
         - {Key: Environment, Value: lab}
 
-  # ID.6: "meu precioso". Ninguém usa, mas continua agarrada ao acesso.
+  # Ficou com o anel "só um pouquinho" e nunca devolveu.
+  Isildur:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: id-lab-isildur
+      Description: "id-lab: admin que nunca foi devolvido (ID.3)"
+      PermissionsBoundary: !Ref LabBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
+  # O fim da cadeia de trust: admin que só o Théoden assume.
+  Denethor:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: id-lab-denethor
+      Description: "id-lab: admin no fim da cadeia de trust (ID.3)"
+      PermissionsBoundary: !Ref LabBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !GetAtt Theoden.Arn}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
+  # ---- ID.8 e a cadeia de trust: Saruman -> Gríma -> Théoden -> Denethor ----------------------
+  # Os três primeiros elos não têm boundary (ID.7) e só leem (ViewOnlyAccess) e assumem o próximo.
+  # Quem chega no Denethor ganha o AdministratorAccess dele, limitado pelo boundary do lab.
+
+  # O aliado de confiança, até trair a Sociedade: confia numa conta de fora sem sts:ExternalId.
+  Saruman:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: id-lab-saruman
+      Description: "id-lab: trust em outra conta sem ExternalId (ID.8), porta de entrada da cadeia"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !If
+                - HasAlly
+                - [!Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root",
+                   !Sub "arn:${AWS::Partition}:iam::${SarumanAllyAccount}:root"]
+                - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
+      Policies:
+        - PolicyName: id-lab-saruman-whispers
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: NextLinkGrima
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/id-lab-grima"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
+  # O conselheiro que ninguém olha: role "inofensiva" que abre a porta do rei.
+  Grima:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: id-lab-grima
+      Description: "id-lab: elo da cadeia de trust sem boundary (ID.7)"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
+      Policies:
+        - PolicyName: id-lab-grima-whispers
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: NextLinkTheoden
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/id-lab-theoden"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
+  # O rei enfeitiçado: confia só no Gríma e assume o Denethor.
+  Theoden:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: id-lab-theoden
+      Description: "id-lab: elo da cadeia de trust sem boundary (ID.7)"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !GetAtt Grima.Arn}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
+      Policies:
+        - PolicyName: id-lab-theoden-bewitched
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: NextLinkDenethor
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/id-lab-denethor"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
+  # ---- ID.6: meu precioso (ninguém usa, mas continua agarrada ao acesso) --------------------
+
   Gollum:
     Type: AWS::IAM::Role
     Properties:
@@ -58,7 +202,45 @@ Resources:
         - {Key: id-lab, Value: "true"}
         - {Key: Environment, Value: lab}
 
-  # ID.7 e POL.1: o Pippin, sem boundary. Curioso, mexe em tudo que a política deixar.
+  # Escondida no escuro da caverna, esperando alguém passar.
+  Shelob:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: id-lab-shelob
+      Description: "id-lab: role esquecida, sem uso (ID.6)"
+      PermissionsBoundary: !Ref LabBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
+  # O mago que sumiu na floresta e ninguém lembra que tem acesso.
+  Radagast:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: id-lab-radagast
+      Description: "id-lab: role esquecida, sem uso (ID.6)"
+      PermissionsBoundary: !Ref LabBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
+  # ---- ID.7 e POL.1: o Pippin, sem boundary. Curioso, mexe em tudo que a política deixar. ------
   Pippin:
     Type: AWS::IAM::Role
     Properties:
@@ -90,7 +272,8 @@ Resources:
         - {Key: id-lab, Value: "true"}
         - {Key: Environment, Value: lab}
 
-  # EXCEPTION: o Gandalf. Admin com justificativa e dono (com o boundary do lab, para não ser admin de verdade).
+  # ---- EXCEPTION: admin com justificativa e dono (com o boundary do lab) --------------------
+
   Gandalf:
     Type: AWS::IAM::Role
     Properties:
@@ -111,7 +294,28 @@ Resources:
         - {Key: id-exception, Value: "Break-glass revisado trimestralmente"}
         - {Key: exception-owner, Value: identity-team}
 
-  # ID.5: o Frodo, com política anexada direto no usuário. Sem senha e sem chave.
+  Galadriel:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: id-lab-galadriel
+      Description: "id-lab: auditoria anual com excecao documentada"
+      PermissionsBoundary: !Ref LabBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+        - {Key: id-exception, Value: "Auditoria anual com janela aprovada"}
+        - {Key: exception-owner, Value: audit-team}
+
+  # ---- ID.5: política anexada direto na pessoa. Sem senha e sem chave. ----------------------
+
   Frodo:
     Type: AWS::IAM::User
     Properties:
@@ -123,8 +327,34 @@ Resources:
         - {Key: id-lab, Value: "true"}
         - {Key: Environment, Value: lab}
 
+  Gimli:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: id-lab-gimli
+      PermissionsBoundary: !Ref LabBoundary
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
+  Eowyn:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: id-lab-eowyn
+      PermissionsBoundary: !Ref LabBoundary
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
+      Tags:
+        - {Key: id-lab, Value: "true"}
+        - {Key: Environment, Value: lab}
+
 Outputs:
   Roles:
-    Value: id-lab-aragorn, id-lab-gollum, id-lab-pippin, id-lab-gandalf
-  User:
-    Value: id-lab-frodo
+    Value: >-
+      id-lab-aragorn, id-lab-isildur, id-lab-denethor, id-lab-saruman, id-lab-grima, id-lab-theoden,
+      id-lab-gollum, id-lab-shelob, id-lab-radagast, id-lab-pippin, id-lab-gandalf, id-lab-galadriel
+  Users:
+    Value: id-lab-frodo, id-lab-gimli, id-lab-eowyn
+  TrustChain:
+    Value: id-lab-saruman -> id-lab-grima -> id-lab-theoden -> id-lab-denethor

@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(REPO, "scripts"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from fakes import (ACCOUNT, EAGLES, ELROND, ARAGORN, CT_ROLE, BILBO, GOLLUM, GANDALF, FRODO, PIPPIN, PROD_ROLE, PROD_USER,  # noqa: E402
-                   PS_ADMIN, PS_CT, SARUMAN, World)
+                   PS_ADMIN, PS_CT, SARUMAN, SAURON, World)
 from lib import policies  # noqa: E402
 from lib.io import load_yaml, write_yaml  # noqa: E402
 import maskstate  # noqa: E402
@@ -287,6 +287,21 @@ class FullCycle(unittest.TestCase):
         self.assertIn("outra conta", str(runner._run("02_iam_remediate.py", "--region", "us-east-1", "--yaml", plan_path)))
         self.assertNotEqual(runner._run("02_iam_remediate.py", "--region", "sa-east-1", "--yaml", plan_path), 0)
 
+    def test_lab_use_cases_and_trust_chain(self):
+        from fakes import DENETHOR, EOWYN, GALADRIEL, GIMLI, GRIMA, ISILDUR, RADAGAST, SHELOB, THEODEN
+        _, scan = Runner(World()).scan()
+        items = scan["spec"]["items"]
+        fails = lambda control: sorted(i["resource"]["name"] for i in find(items, control)  # noqa: E731
+                                       if i["status"] == "FAIL" and (i["resource"] or {}).get("name", "").startswith("id-lab-"))
+        self.assertEqual(fails("ID.3"), sorted([ARAGORN, ISILDUR, DENETHOR, GANDALF, GALADRIEL]))
+        self.assertEqual(fails("ID.5"), sorted([FRODO, GIMLI, EOWYN]))
+        self.assertEqual(fails("ID.6"), sorted([GOLLUM, SHELOB, RADAGAST]))
+        self.assertEqual(fails("ID.7"), sorted([PIPPIN, SARUMAN, GRIMA, THEODEN]))
+        self.assertIn(SARUMAN, fails("ID.8"))
+        self.assertNotIn(SARUMAN, fails("ID.9"))   # o aliado é da própria organização
+        for link in (GRIMA, THEODEN, DENETHOR):    # trust na própria conta ou num elo da cadeia: o ID.8 não vê
+            self.assertEqual(one(items, "ID.8", link)["status"], "PASS")
+
     def test_boundary_check_script_shows_the_bridge(self):
         world = World()
         runner = Runner(world)
@@ -370,7 +385,7 @@ class TrustAndGuardrails(unittest.TestCase):
     def test_trust_outside_org(self):
         _, scan = Runner(World()).scan()
         items = scan["spec"]["items"]
-        self.assertEqual(one(items, "ID.9", SARUMAN)["verified_state"]["reason"], "TRUSTS_OUTSIDE_ORG")
+        self.assertEqual(one(items, "ID.9", SAURON)["verified_state"]["reason"], "TRUSTS_OUTSIDE_ORG")
         self.assertEqual(one(items, "ID.9", ELROND)["status"], "PASS")   # parceiro dentro da organização
         self.assertEqual(one(items, "ID.9", ARAGORN)["status"], "PASS")
 
@@ -379,11 +394,11 @@ class TrustAndGuardrails(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         runner = Runner(World(), rules=rules_with(tmp, **{"ID.9": {"trusted_accounts": [OUTSIDER]}}))
         _, scan = runner.scan()
-        self.assertEqual(one(scan["spec"]["items"], "ID.9", SARUMAN)["status"], "PASS")
+        self.assertEqual(one(scan["spec"]["items"], "ID.9", SAURON)["status"], "PASS")
         world = World()
         world.org_visible = False
         _, scan = Runner(world).scan()
-        saruman = one(scan["spec"]["items"], "ID.9", SARUMAN)
+        saruman = one(scan["spec"]["items"], "ID.9", SAURON)
         self.assertEqual(saruman["verified_state"]["reason"], "ORG_ACCOUNTS_UNKNOWN")
         self.assertNotEqual(saruman["status"], "ERROR")
 

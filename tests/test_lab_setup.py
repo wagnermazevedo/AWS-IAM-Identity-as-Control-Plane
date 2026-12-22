@@ -16,7 +16,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import maskstate  # noqa: E402
 from botocore.exceptions import ClientError  # noqa: E402
-from fakes import ACCOUNT, ARAGORN, GOLLUM, GANDALF, PIPPIN, PROD_ROLE, World  # noqa: E402
+from fakes import (ACCOUNT, ARAGORN, DENETHOR, GALADRIEL, GANDALF, GOLLUM, GRIMA, ISILDUR, MANAGEMENT, PIPPIN,  # noqa: E402
+                   PROD_ROLE, RADAGAST, SARUMAN, SHELOB, THEODEN, World)
 from recorder import Recorder  # noqa: E402
 from test_control_plane import DENY_ALL, MODULE_BOUNDARY, Runner  # noqa: E402
 
@@ -56,7 +57,9 @@ class Lab:
              mock.patch.object(sys, "argv", ["99_iam_lab_setup.py", "--region", "us-east-1", *args]):
             g = runpy.run_path(os.path.join(REPO, "scripts", "99_iam_lab_setup.py"), run_name="not_main")
             g["main"].__globals__["PASSWORD_STATE"] = self.state
-            g["main"].__globals__["role_session_client"] = lambda creds, region: _RoleIAM()
+            world = self.world
+            g["main"].__globals__["role_session_client"] = \
+                lambda creds, region, service="iam": world.client(None, "sts") if service == "sts" else _RoleIAM()
             try:
                 g["main"]()
             finally:
@@ -69,21 +72,44 @@ class LabSetup(unittest.TestCase):
             pass
         for tag in ("!Ref", "!Sub", "!GetAtt"):
             Loader.add_constructor(tag, lambda loader, node: loader.construct_scalar(node))
+        for tag in ("!If", "!Not", "!Equals"):
+            Loader.add_constructor(tag, lambda loader, node: loader.construct_sequence(node, deep=True))
         with open(os.path.join(REPO, "lab_insecure", "identity-lab.yaml"), encoding="utf-8") as f:
             tpl = yaml.load(f, Loader=Loader)
         identities = {k: v for k, v in tpl["Resources"].items() if v["Type"] in ("AWS::IAM::Role", "AWS::IAM::User")}
         names = sorted(v["Properties"].get("RoleName") or v["Properties"].get("UserName") for v in identities.values())
-        self.assertEqual(names, sorted([ARAGORN, GOLLUM, PIPPIN, GANDALF, "id-lab-frodo"]))
-        for res in identities.values():
+        self.assertEqual(names, sorted([ARAGORN, ISILDUR, DENETHOR, SARUMAN, GRIMA, THEODEN, GOLLUM, SHELOB, RADAGAST,
+                                        PIPPIN, GANDALF, GALADRIEL, "id-lab-frodo", "id-lab-gimli", "id-lab-eowyn"]))
+        own_root = "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+        for logical, res in identities.items():
             props = res["Properties"]
             self.assertIn({"Key": "id-lab", "Value": "true"}, props["Tags"])
             self.assertNotIn("LoginProfile", props)   # sem senha de console
             for stmt in (props.get("AssumeRolePolicyDocument") or {}).get("Statement", []):
-                self.assertEqual(stmt["Principal"], {"AWS": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"})
+                principal = stmt["Principal"]["AWS"]
+                self.assertNotIn("*", str(principal))
+                if logical == "Saruman":
+                    # Só a própria conta, mais a conta da organização que o 99 passa (nunca escrita no template).
+                    self.assertEqual(principal, ["HasAlly", [own_root, "arn:${AWS::Partition}:iam::${SarumanAllyAccount}:root"], own_root])
+                elif logical in ("Theoden", "Denethor"):
+                    self.assertIn(principal, ("Grima.Arn", "Theoden.Arn"))   # o elo anterior da cadeia
+                else:
+                    self.assertEqual(principal, own_root)
         self.assertNotIn("AWS::IAM::AccessKey", {v["Type"] for v in tpl["Resources"].values()})
-        without_boundary = [v["Properties"].get("RoleName") or v["Properties"].get("UserName")
-                            for v in identities.values() if "PermissionsBoundary" not in v["Properties"]]
-        self.assertEqual(without_boundary, [PIPPIN])
+        without_boundary = sorted(v["Properties"].get("RoleName") or v["Properties"].get("UserName")
+                                  for v in identities.values() if "PermissionsBoundary" not in v["Properties"])
+        self.assertEqual(without_boundary, sorted([PIPPIN, SARUMAN, GRIMA, THEODEN]))
+        for logical in ("Saruman", "Grima", "Theoden"):   # sem boundary: só leem e assumem o próximo elo
+            props = tpl["Resources"][logical]["Properties"]
+            self.assertEqual(props["ManagedPolicyArns"], ["arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"])
+            stmts = props["Policies"][0]["PolicyDocument"]["Statement"]
+            self.assertEqual([(st["Action"], st["Resource"].rsplit("/", 1)[-1]) for st in stmts],
+                             [("sts:AssumeRole", {"Saruman": GRIMA, "Grima": THEODEN, "Theoden": DENETHOR}[logical])])
+        admins = [v["Properties"]["RoleName"] for v in identities.values()
+                  if any("AdministratorAccess" in a for a in v["Properties"].get("ManagedPolicyArns", []))]
+        for res in identities.values():
+            if res["Properties"].get("RoleName") in admins:
+                self.assertIn("PermissionsBoundary", res["Properties"])   # admin no lab sempre com o boundary
 
     def test_create_saves_password_policy_and_warms_up_all_but_gollum(self):
         world = World()
@@ -94,9 +120,22 @@ class LabSetup(unittest.TestCase):
         self.assertEqual(create["Capabilities"], ["CAPABILITY_NAMED_IAM"])
         with open(lab.state, encoding="utf-8") as f:
             self.assertEqual(json.load(f)["policy"]["MinimumPasswordLength"], 8)
+        self.assertEqual(create["Parameters"], [{"ParameterKey": "SarumanAllyAccount", "ParameterValue": MANAGEMENT}])
         assumed = [p["RoleArn"].rsplit("/", 1)[-1] for s, n, p in world.calls if n == "assume_role"]
-        self.assertEqual(assumed, [ARAGORN, PIPPIN, GANDALF])
-        self.assertEqual(len(lab.warmed), 3)
+        self.assertEqual(assumed, [ARAGORN, ISILDUR, PIPPIN, GANDALF, GALADRIEL, SARUMAN, GRIMA, THEODEN, DENETHOR])
+        self.assertEqual(len(lab.warmed), 9)
+        for idle in (GOLLUM, SHELOB, RADAGAST):
+            self.assertNotIn(idle, assumed)
+        self.assertIn("saruman -> id-lab-grima -> id-lab-theoden -> id-lab-denethor", lab.console)
+
+    def test_saruman_account_override_and_validation(self):
+        world = World()
+        lab = Lab(world)
+        lab.run("--yes", "--no-warm-up", "--saruman-account", "444455556666")
+        create = [p for s, n, p in lab.cfn.calls if n == "create_stack"][0]
+        self.assertEqual(create["Parameters"][0]["ParameterValue"], "444455556666")
+        with self.assertRaises(SystemExit):
+            Lab(World()).run("--yes", "--saruman-account", "123")
 
     def test_second_create_keeps_the_original_password_policy(self):
         world = World()
