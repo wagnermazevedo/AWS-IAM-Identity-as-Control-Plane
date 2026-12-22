@@ -150,6 +150,7 @@ exec_scan() {
             anonimize_file "$input_yaml"
             echo "-> Artefato de entrada: $input_yaml"
         fi
+        print_test_report "$repo_dir" "$(latest_scan_export "$repo_dir")"
     else
         echo "❌ Erro na execução do Scan."
         exit 1
@@ -197,6 +198,149 @@ exec_remediate() {
 
     echo -e "\n[3/3] Executando REMEDIATE em modo [$mode] usando: $(basename "$remediate_script")..."
     PYTHONPATH="$repo_dir" python3 "$remediate_script" --region "$AWS_REGION" --yaml "$plan_output" --mode "$mode"
+}
+
+# ===================================================
+# Relatório de testes: cada controle, se passou ou não e o impacto
+# ===================================================
+
+print_test_report() {
+    # Lê o export do scan (YAML) e mostra, para cada controle, os recursos testados
+    # e, na linha de baixo, se PASSOU ou NÃO PASSOU, com o impacto em uma frase.
+    # Só leitura: não chama a AWS. Usa o modo gravação do repositório (lib/mask.py), se existir.
+    local repo_dir="$1"
+    local scan_yaml="$2"
+
+    if [ -z "$scan_yaml" ] || [ ! -f "$scan_yaml" ]; then
+        echo "❌ Erro: nenhum resultado de scan encontrado. Execute 'scan' primeiro."
+        return 1
+    fi
+
+    PYTHONPATH="$repo_dir" python3 - "$scan_yaml" <<'PY'
+import sys
+
+import yaml
+
+try:  # modo gravação do repositório: mesmos apelidos do scan
+    from lib import mask
+    from lib.scope import LAB_PREFIXES, learn_resource_names
+    mask.setup(argv=[], keep_prefixes=LAB_PREFIXES)
+except Exception:
+    learn_resource_names = None
+
+# Impacto de cada controle: (se NÃO PASSOU, se PASSOU).
+IMPACT = {
+    "ID.1": ("ninguém vê o que está aberto para fora da conta; um compartilhamento esquecido vira porta de entrada.",
+             "tudo que for compartilhado com fora da conta aparece como achado, antes de alguém de fora achar."),
+    "ID.2": ("senha fraca facilita força bruta e o reuso de senha vazada no console.",
+             "senha de console exige tamanho, complexidade, troca e não se repete."),
+    "ID.3": ("se essa identidade for comprometida, o atacante manda na conta inteira.",
+             "uma credencial roubada só faz o que essa identidade precisa, não tudo."),
+    "ID.4": ("uma senha vazada basta para entrar no console; phishing vira acesso.",
+             "só a senha não abre o console: precisa do segundo fator."),
+    "ID.5": ("permissão espalhada pessoa a pessoa: difícil de revisar e de tirar quando alguém muda de função.",
+             "a permissão vem do grupo: revisar e revogar é em um lugar só."),
+    "ID.6": ("role parada é credencial esquecida: se alguém começar a usar, ninguém percebe.",
+             "a role está em uso (ou já em quarentena reversível), então não é porta esquecida."),
+    "ID.7": ("sem teto, qualquer permissão anexada depois vale inteira, inclusive para escalar privilégio.",
+             "mesmo que alguém anexe mais permissão, o boundary segura o teto da role."),
+    "ID.8": ("qualquer conta (ou uma conta externa sem ExternalId) pode assumir a role: risco de confused deputy.",
+             "só quem deve, com ExternalId quando é de fora, consegue assumir a role."),
+    "ID.9": ("uma conta fora da organização assume a role, longe das SCPs e da sua auditoria.",
+             "a confiança fica dentro da organização (ou em parceiro com ExternalId)."),
+    "ID.10": ("há recurso acessível por outra conta ou pelo público: possível vazamento de dados.",
+              "nenhum acesso externo ativo sem revisão no Access Analyzer."),
+    "ID.11": ("sem as regras do AWS Config, um desvio de identidade só aparece no próximo scan manual.",
+              "desvios de identidade são detectados o tempo todo pelo AWS Config."),
+    "ID.12": ("a OU está sem os controles de identidade do Control Tower; contas novas nascem sem esse teto.",
+              "os controles de identidade do Control Tower estão ligados na OU."),
+    "POL.1": ("a identidade pode assumir qualquer role que confie nela: um atalho para mais privilégio.",
+              "a identidade só assume roles específicas."),
+    "POL.2": ("pode entregar qualquer role (até a de admin) a um serviço e agir com os poderes dela.",
+              "o iam:PassRole está limitado a roles específicas."),
+    "POL.3": ("a identidade pode dar mais permissão a si mesma: caminho de escalada de privilégio.",
+              "nenhum caminho de escalada de privilégio em * nas políticas."),
+    "POL.4": ("qualquer repositório do GitHub pode assumir essa role pelo Actions.",
+              "só o repositório certo do GitHub assume a role."),
+}
+GENERIC = ("o controle não está atendido; leia o motivo e o runbook no plano.",
+           "o controle está atendido.")
+SEVERITY = {"CRITICAL": "CRÍTICA", "HIGH": "ALTA", "MEDIUM": "MÉDIA", "LOW": "BAIXA"}
+
+
+def sort_key(control):
+    prefix, _, num = control.partition(".")
+    return (prefix != "ID", prefix, int(num) if num.isdigit() else 0)
+
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    doc = yaml.safe_load(f) or {}
+items = (doc.get("spec") or {}).get("items") or []
+if learn_resource_names:
+    learn_resource_names(i.get("resource") for i in items)
+
+by_control = {}
+for item in items:
+    by_control.setdefault(item.get("control", "?"), []).append(item)
+
+totals = {"PASSOU": 0, "NÃO PASSOU": 0, "EXCEÇÃO": 0, "NÃO SE APLICA": 0, "ERRO": 0}
+print("\n====================================================")
+print(" RESULTADO DOS TESTES: controle a controle")
+print("====================================================")
+
+for control in sorted(by_control, key=sort_key):
+    group = by_control[control]
+    first = group[0]
+    severity = SEVERITY.get(first.get("severity") or "", first.get("severity") or "-")
+    fail_text, pass_text = IMPACT.get(control, GENERIC)
+    print(f"\n🔎 {control} · {first.get('title', control)} (severidade {severity})")
+
+    passed = []
+    for item in group:
+        name = (item.get("resource") or {}).get("name") or (item.get("resource") or {}).get("id") or "-"
+        status = item.get("status")
+        reason = (item.get("verified_state") or {}).get("reason") or ""
+        exception = item.get("exception") or {}
+        if status == "PASS":
+            passed.append(name)
+            totals["PASSOU"] += 1
+            continue
+        print(f"   • {name}" + (f"  [{reason}]" if reason else ""))
+        if status == "FAIL" and exception.get("owner"):
+            totals["EXCEÇÃO"] += 1
+            print(f"     ⚠️  NÃO PASSOU, exceção aceita (dono: {exception['owner']}) · Impacto: {fail_text}"
+                  " O risco é conhecido e tem dono.")
+        elif status == "FAIL":
+            totals["NÃO PASSOU"] += 1
+            print(f"     ❌ NÃO PASSOU · Impacto: {fail_text}")
+        elif status == "NOT_APPLICABLE":
+            totals["NÃO SE APLICA"] += 1
+            print("     ➖ NÃO SE APLICA · Impacto: nada a corrigir aqui; falta o pré-requisito indicado no motivo.")
+        else:
+            totals["ERRO"] += 1
+            detail = item.get("detail") or "veja o detail no export do scan"
+            print(f"     ⚠️  ERRO NA VERIFICAÇÃO · Impacto: resultado desconhecido, trate como risco até verificar ({detail}).")
+    if passed:
+        shown = ", ".join(passed[:6]) + (f" e mais {len(passed) - 6}" if len(passed) > 6 else "")
+        print(f"   • {shown}")
+        print(f"     ✅ PASSOU · Impacto: {pass_text}")
+
+print("\n----------------------------------------------------")
+print(" Resumo: " + " · ".join(f"{k}: {v}" for k, v in totals.items()))
+print("----------------------------------------------------")
+PY
+}
+
+latest_scan_export() {
+    # O scan mais recente deste repositório (ignora o plano e os resultados do remediate).
+    local repo_dir="$1"
+    local candidate
+    for candidate in $(ls -1t "$BASE_DIR/outputs"/202*/*.yaml "$repo_dir"/outputs/202*/*.yaml 2>/dev/null); do
+        if grep -q "^kind: .*FindingsExport" "$candidate" 2>/dev/null; then
+            echo "$candidate"
+            return 0
+        fi
+    done
 }
 
 # ===================================================
@@ -294,7 +438,7 @@ if [ ! -d "$REPO_DIR" ]; then
     echo "Uso da CLI:"
     echo "  $0 list-repos"
     echo "  $0 scan-all"
-    echo "  $0 [NOME_REPO] [scan|plan|remediate-dry-run|remediate-apply|dry-run|apply]"
+    echo "  $0 [NOME_REPO] [scan|report|plan|remediate-dry-run|remediate-apply|dry-run|apply]"
     exit 1
 fi
 
@@ -321,6 +465,9 @@ case "$ACTION" in
     "scan")
         exec_scan "$REPO_DIR"
         ;;
+    "report")
+        print_test_report "$REPO_DIR" "$(latest_scan_export "$REPO_DIR")" || exit 1
+        ;;
     "plan")
         exec_plan "$REPO_DIR"
         ;;
@@ -339,12 +486,14 @@ case "$ACTION" in
         exec_scan "$REPO_DIR"
         exec_plan "$REPO_DIR"
         exec_remediate "$REPO_DIR" "apply"
+        echo -e "\n-> O resultado acima é o ANTES. Para ver o DEPOIS, rode: bash $0 $SELECTED_REPO scan"
         ;;
     *)
         echo "❌ Erro: Ação '$ACTION' não reconhecida."
         echo ""
         echo "Ações válidas:"
-        echo "  - scan               : Executa apenas a auditoria [00]"
+        echo "  - scan               : Executa apenas a auditoria [00] e mostra o resultado de cada teste"
+        echo "  - report             : Mostra de novo o resultado do último scan (passou/não passou e impacto), sem chamar a AWS"
         echo "  - plan               : Executa apenas a geração do plano [01]"
         echo "  - remediate-dry-run  : Executa apenas a simulação de remediação [02]"
         echo "  - remediate-apply    : Executa apenas a aplicação real da remediação [02]"
