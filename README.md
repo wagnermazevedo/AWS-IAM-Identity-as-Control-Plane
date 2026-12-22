@@ -240,6 +240,13 @@ cd ~
 bash ~/AWS-IAM-Identity-as-Control-Plane/test-control-plane.sh AWS-IAM-Identity-as-Control-Plane
 ```
 
+Depois do scan, ele mostra o resultado controle a controle: cada recurso testado e, na linha de baixo, se **PASSOU** ou **NÃO PASSOU** (ou exceção aceita, não se aplica, erro), com uma frase sobre o impacto. Para ver esse resultado de novo, sem chamar a AWS:
+
+```bash
+cd ~
+bash ~/AWS-IAM-Identity-as-Control-Plane/test-control-plane.sh AWS-IAM-Identity-as-Control-Plane report
+```
+
 ### Quer adicionar um controle novo?
 
 O caminho é sempre o mesmo, em cinco passos (o ID.7 é um bom modelo):
