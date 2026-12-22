@@ -37,11 +37,11 @@
 <g font-size="12.5" fill="#374151">
 <rect x="56" y="438" width="320" height="196" rx="10" fill="#fff" stroke="#d18a14" stroke-width="1.4"/>
 <text x="70" y="462" font-size="14" font-weight="700" fill="#6b4405">Quem tem o anel?</text>
-<text x="70" y="486">ID.3 · id-lab-boromir: AdministratorAccess</text>
+<text x="70" y="486">ID.3 · id-lab-aragorn: AdministratorAccess</text>
 <text x="70" y="506">ID.3 · permission sets (só leitura;</text>
 <text x="70" y="524">os do Control Tower só reportados)</text>
-<text x="70" y="548">ID.5 · id-lab-merry: política direto</text>
-<text x="70" y="572">EXCEPTION · id-lab-legolas</text>
+<text x="70" y="548">ID.5 · id-lab-frodo: política direto</text>
+<text x="70" y="572">EXCEPTION · id-lab-gandalf</text>
 <text x="70" y="590">(id-exception + exception-owner)</text>
 <text x="70" y="618" fill="#6b7280">MANUAL: tirar privilégio é com o dono</text>
 <rect x="390" y="438" width="300" height="196" rx="10" fill="#fff" stroke="#7b5cd6" stroke-width="1.4"/>

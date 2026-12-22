@@ -99,15 +99,15 @@ Escribe `LAB` para confirmar. El script 99 guarda la política de contraseñas a
 
 | Identidad | El problema | Control |
 |---|---|---|
-| Role `id-lab-boromir` | `AdministratorAccess` "solo para resolver rápido" | ID.3 |
-| Usuario `id-lab-merry` | Política administrada adjunta directamente al usuario | ID.5 |
+| Role `id-lab-aragorn` | `AdministratorAccess` "solo para resolver rápido" | ID.3 |
+| Usuario `id-lab-frodo` | Política administrada adjunta directamente al usuario | ID.5 |
 | Role `id-lab-gollum` | Nadie la usa | ID.6 |
 | Role `id-lab-pippin` | Sin permissions boundary, con una política curiosa (`iam:CreateUser` y `sts:AssumeRole` en `*`) | ID.7 y POL.1 |
-| Role `id-lab-legolas` | `AdministratorAccess` con `id-exception` y `exception-owner=identity-team` | EXCEPTION |
+| Role `id-lab-gandalf` | `AdministratorAccess` con `id-exception` y `exception-owner=identity-team` | EXCEPTION |
 
 Para que el lab no se vuelva un riesgo real, todas las identidades menos Pippin nacen con el boundary `id-lab-boundary`, que solo deja leer IAM.
 
-Después de crearlas, el 99 asume a Boromir, Pippin y Legolas una vez, para que tengan "último uso". Gollum se queda quieto. IAM puede tardar algunas horas en mostrar el último uso, así que **ejecuta el 99 con bastante anticipación** antes de grabar o de probar el ID.6. Para solo ver el estado, sin cambiar nada, usa `--list`.
+Después de crearlas, el 99 asume a Aragorn, Pippin y Gandalf una vez, para que tengan "último uso". Gollum se queda quieto. IAM puede tardar algunas horas en mostrar el último uso, así que **ejecuta el 99 con bastante anticipación** antes de grabar o de probar el ID.6. Para solo ver el estado, sin cambiar nada, usa `--list`.
 
 **3. Scan**
 
@@ -135,7 +135,7 @@ python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/02_iam_remediate.py --region
 python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/02_iam_remediate.py --region us-east-1 --mode apply
 ```
 
-En el apply: se crea el analyzer, la política de contraseñas queda fuerte, Gollum entra en cuarentena y Pippin recibe el boundary. Todo `VERIFIED`. Boromir, Merry y Legolas quedan como `MANUAL` y `EXCEPTION`, con el motivo.
+En el apply: se crea el analyzer, la política de contraseñas queda fuerte, Gollum entra en cuarentena y Pippin recibe el boundary. Todo `VERIFIED`. Aragorn, Frodo y Gandalf quedan como `MANUAL` y `EXCEPTION`, con el motivo.
 
 **6. "¡No pasarás!" (script 03, solo lectura)**
 

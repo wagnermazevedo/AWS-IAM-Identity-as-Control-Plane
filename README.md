@@ -80,9 +80,9 @@ Este repositório resolve isso com o mesmo contrato de sempre, scan, plan e reme
 
 | Pergunta | O que é | Controles |
 |---|---|---|
-| **Quem tem o anel?** | Privilégio demais: AdministratorAccess e `*:*` em usuários, roles e permission sets, e permissão anexada direto na pessoa | ID.3 (o Boromir) e ID.5 (a Sociedade do Anel) |
+| **Quem tem o anel?** | Privilégio demais: AdministratorAccess e `*:*` em usuários, roles e permission sets, e permissão anexada direto na pessoa | ID.3 (o Aragorn) e ID.5 (a Sociedade do Anel) |
 | **Quem ainda usa?** | A role esquecida, que ninguém usa mas que continua com acesso | ID.6 (o Gollum) |
-| **Quem vigia?** | IAM Access Analyzer, política de senha, MFA, permissions boundary e trust policy | ID.1, ID.2, ID.4 (o Sam), ID.7 (o Gandalf na ponte) e ID.8 (o Saruman) |
+| **Quem vigia?** | IAM Access Analyzer, política de senha, MFA, permissions boundary e trust policy | ID.1, ID.2, ID.4 (o Sam), ID.7 (a ponte do "você não vai passar") e ID.8 (o Saruman) |
 | **Em quem confiamos?** | Trust policy e acesso cross-account fora da organização, com o AWS Config e o Control Tower de guarda para o excesso não voltar | ID.9 a ID.12 e a pasta `policies/` (POL.1 a POL.4) |
 
 ### Usuário IAM ou Identity Center?
@@ -161,17 +161,17 @@ Digite `LAB` para confirmar. O script 99 guarda a política de senha atual da co
 
 | Identidade | O problema | Controle |
 |---|---|---|
-| Role `id-lab-boromir` | `AdministratorAccess` "só para resolver rápido", assumível só pela própria conta | ID.3 |
-| Usuário `id-lab-merry` | Política gerenciada anexada direto no usuário (sem senha e sem chave) | ID.5 |
+| Role `id-lab-aragorn` | `AdministratorAccess` "só para resolver rápido", assumível só pela própria conta | ID.3 |
+| Usuário `id-lab-frodo` | Política gerenciada anexada direto no usuário (sem senha e sem chave) | ID.5 |
 | Role `id-lab-gollum` | Ninguém usa | ID.6 |
 | Role `id-lab-pippin` | Sem permissions boundary, com uma política curiosa (`iam:CreateUser` em `user/id-lab-*` e `sts:AssumeRole` em `*`) | ID.7 e POL.1 |
-| Role `id-lab-legolas` | `AdministratorAccess` com `id-exception` e `exception-owner=identity-team` | EXCEPTION |
+| Role `id-lab-gandalf` | `AdministratorAccess` com `id-exception` e `exception-owner=identity-team` | EXCEPTION |
 
-Para o lab não virar um risco de verdade, todas as identidades menos o Pippin nascem com o boundary `id-lab-boundary`, que só deixa ler IAM. O Boromir e o Legolas **têm** AdministratorAccess na política (é o que o ID.3 enxerga), mas não conseguem fazer nada de admin.
+Para o lab não virar um risco de verdade, todas as identidades menos o Pippin nascem com o boundary `id-lab-boundary`, que só deixa ler IAM. O Aragorn e o Gandalf **têm** AdministratorAccess na política (é o que o ID.3 enxerga), mas não conseguem fazer nada de admin.
 
 Ficam de fora do lab, e são cobertos só pelos testes offline: o **ID.4**, porque criar um usuário com senha de console seria um risco real, e o **ID.8** e o **ID.9**, porque exigiriam outra conta, e o **POL.4**, porque exigiria um provedor OIDC do GitHub na conta. O ID.10, o ID.11 e o ID.12 olham a conta de verdade: o resultado depende de ela ter recursos compartilhados, o Config gravando e o Control Tower.
 
-Depois de criar, o 99 assume o Boromir, o Pippin e o Legolas uma vez, para eles ganharem "último uso". O Gollum fica parado. O IAM pode levar algumas horas para mostrar o último uso, então **rode o 99 bem antes de gravar** ou de testar o ID.6. Para só ver o estado, sem mudar nada:
+Depois de criar, o 99 assume o Aragorn, o Pippin e o Gandalf uma vez, para eles ganharem "último uso". O Gollum fica parado. O IAM pode levar algumas horas para mostrar o último uso, então **rode o 99 bem antes de gravar** ou de testar o ID.6. Para só ver o estado, sem mudar nada:
 
 ```bash
 cd ~
@@ -204,7 +204,7 @@ python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/02_iam_remediate.py --region
 python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/02_iam_remediate.py --region us-east-1 --mode apply
 ```
 
-No apply: o analyzer é criado, a política de senha fica forte, o Gollum vai para a quarentena e o Pippin ganha o boundary. Tudo `VERIFIED`. O Boromir, o Merry e o Legolas ficam como `MANUAL` e `EXCEPTION`, com o motivo.
+No apply: o analyzer é criado, a política de senha fica forte, o Gollum vai para a quarentena e o Pippin ganha o boundary. Tudo `VERIFIED`. O Aragorn, o Frodo e o Gandalf ficam como `MANUAL` e `EXCEPTION`, com o motivo.
 
 **6. "Você não vai passar!" (script 03, só leitura)**
 
@@ -290,7 +290,7 @@ cd ~
 python3 -m unittest discover -s ~/AWS-IAM-Identity-as-Control-Plane/tests -v
 ```
 
-Os testes rodam numa conta simulada, sem AWS, e validam cada chamada contra o modelo oficial da API do botocore. Eles cobrem o scan do laboratório sem escrita, as identidades de produção e as roles da AWS fora do escopo, os permission sets (inclusive os do Control Tower, só reportados), a conta sem Identity Center, as decisões do plano, a exceção sem dono, o dry-run sem nenhuma escrita, o apply seguido de um scan com PASS, a segunda rodada sem nada a fazer, o `unused_days: 0`, a senha que nunca afrouxa, o boundary de outro dono, a identidade que saiu do escopo, as roles protegidas com `mode: all`, o plano de outra conta, o script 03, o setup, o `--list` e o `--destroy` do laboratório e o modo gravação. O ID.4 (Frodo, com senha e sem MFA), o ID.8 e o ID.9 (Saruman, com trust para fora da organização; o Elrond, parceiro da casa com ExternalId, passa) e o POL.4 (as Águias, trust do GitHub Actions sem `sub`) só existem aqui. Também cobrem os achados do Access Analyzer depois que o ID.1 liga o analyzer, as regras do Config criadas, verificadas e apagadas no `--destroy`, a conta sem Config e sem Control Tower (`NOT_APPLICABLE`), os comandos do Control Tower sem nenhuma escrita, um arquivo novo em `policies/` lido no scan seguinte, o `enabled: false` e as regras de política inválidas recusadas.
+Os testes rodam numa conta simulada, sem AWS, e validam cada chamada contra o modelo oficial da API do botocore. Eles cobrem o scan do laboratório sem escrita, as identidades de produção e as roles da AWS fora do escopo, os permission sets (inclusive os do Control Tower, só reportados), a conta sem Identity Center, as decisões do plano, a exceção sem dono, o dry-run sem nenhuma escrita, o apply seguido de um scan com PASS, a segunda rodada sem nada a fazer, o `unused_days: 0`, a senha que nunca afrouxa, o boundary de outro dono, a identidade que saiu do escopo, as roles protegidas com `mode: all`, o plano de outra conta, o script 03, o setup, o `--list` e o `--destroy` do laboratório e o modo gravação. O ID.4 (Bilbo, com senha e sem MFA), o ID.8 e o ID.9 (Saruman, com trust para fora da organização; o Elrond, parceiro da casa com ExternalId, passa) e o POL.4 (as Águias, trust do GitHub Actions sem `sub`) só existem aqui. Também cobrem os achados do Access Analyzer depois que o ID.1 liga o analyzer, as regras do Config criadas, verificadas e apagadas no `--destroy`, a conta sem Config e sem Control Tower (`NOT_APPLICABLE`), os comandos do Control Tower sem nenhuma escrita, um arquivo novo em `policies/` lido no scan seguinte, o `enabled: false` e as regras de política inválidas recusadas.
 
 ### Onde fica cada coisa
 
@@ -485,15 +485,15 @@ Escribe `LAB` para confirmar. El script 99 guarda la política de contraseñas a
 
 | Identidad | El problema | Control |
 |---|---|---|
-| Role `id-lab-boromir` | `AdministratorAccess` "solo para resolver rápido" | ID.3 |
-| Usuario `id-lab-merry` | Política administrada adjunta directamente al usuario | ID.5 |
+| Role `id-lab-aragorn` | `AdministratorAccess` "solo para resolver rápido" | ID.3 |
+| Usuario `id-lab-frodo` | Política administrada adjunta directamente al usuario | ID.5 |
 | Role `id-lab-gollum` | Nadie la usa | ID.6 |
 | Role `id-lab-pippin` | Sin permissions boundary, con una política curiosa (`iam:CreateUser` y `sts:AssumeRole` en `*`) | ID.7 y POL.1 |
-| Role `id-lab-legolas` | `AdministratorAccess` con `id-exception` y `exception-owner=identity-team` | EXCEPTION |
+| Role `id-lab-gandalf` | `AdministratorAccess` con `id-exception` y `exception-owner=identity-team` | EXCEPTION |
 
 Para que el lab no se vuelva un riesgo real, todas las identidades menos Pippin nacen con el boundary `id-lab-boundary`, que solo deja leer IAM.
 
-Después de crearlas, el 99 asume a Boromir, Pippin y Legolas una vez, para que tengan "último uso". Gollum se queda quieto. IAM puede tardar algunas horas en mostrar el último uso, así que **ejecuta el 99 con bastante anticipación** antes de grabar o de probar el ID.6. Para solo ver el estado, sin cambiar nada, usa `--list`.
+Después de crearlas, el 99 asume a Aragorn, Pippin y Gandalf una vez, para que tengan "último uso". Gollum se queda quieto. IAM puede tardar algunas horas en mostrar el último uso, así que **ejecuta el 99 con bastante anticipación** antes de grabar o de probar el ID.6. Para solo ver el estado, sin cambiar nada, usa `--list`.
 
 **3. Scan**
 
@@ -521,7 +521,7 @@ python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/02_iam_remediate.py --region
 python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/02_iam_remediate.py --region us-east-1 --mode apply
 ```
 
-En el apply: se crea el analyzer, la política de contraseñas queda fuerte, Gollum entra en cuarentena y Pippin recibe el boundary. Todo `VERIFIED`. Boromir, Merry y Legolas quedan como `MANUAL` y `EXCEPTION`, con el motivo.
+En el apply: se crea el analyzer, la política de contraseñas queda fuerte, Gollum entra en cuarentena y Pippin recibe el boundary. Todo `VERIFIED`. Aragorn, Frodo y Gandalf quedan como `MANUAL` y `EXCEPTION`, con el motivo.
 
 **6. "¡No pasarás!" (script 03, solo lectura)**
 

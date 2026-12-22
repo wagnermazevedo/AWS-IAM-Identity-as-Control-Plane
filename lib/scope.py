@@ -9,7 +9,7 @@ from typing import Any, Dict, Iterable, Optional
 # Modo gravação (lib/mask.py): nomes do laboratório que continuam legíveis na tela.
 # Todo o resto (conta, ARNs, nomes fora do lab) vira apelido.
 LAB_PREFIXES = (
-    "id-lab-",            # roles e usuário do laboratório (id-lab-boromir, id-lab-merry...)
+    "id-lab-",            # roles e usuário do laboratório (id-lab-aragorn, id-lab-frodo...)
     "id-control-plane",   # stack do lab, boundary e analyzer que o módulo cria
 )
 

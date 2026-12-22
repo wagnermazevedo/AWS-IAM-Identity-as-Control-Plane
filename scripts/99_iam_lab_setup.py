@@ -2,18 +2,18 @@
 """[99] LAB SETUP: cria a Terra-média que os scripts 00, 01 e 02 vão testar. Use SOMENTE numa conta de testes.
 
 Sobe o lab_insecure/identity-lab.yaml (stack id-control-plane-lab), tudo com a tag id-lab=true:
-  - role id-lab-boromir com AdministratorAccess, assumível só pela própria conta (ID.3);
-  - usuário id-lab-merry com política gerenciada anexada direto, sem senha e sem chave (ID.5);
+  - role id-lab-aragorn com AdministratorAccess, assumível só pela própria conta (ID.3);
+  - usuário id-lab-frodo com política gerenciada anexada direto, sem senha e sem chave (ID.5);
   - role id-lab-gollum, que ninguém usa (ID.6);
   - role id-lab-pippin, sem permissions boundary e com uma política curiosa (ID.7);
-  - role id-lab-legolas com AdministratorAccess, id-exception e exception-owner=identity-team (vira EXCEPTION).
+  - role id-lab-gandalf com AdministratorAccess, id-exception e exception-owner=identity-team (vira EXCEPTION).
 As identidades do lab, menos o Pippin, nascem com o boundary id-lab-boundary (só leitura de IAM):
-o Boromir e o Legolas TÊM AdministratorAccess na política, mas não conseguem fazer nada de admin.
+o Aragorn e o Gandalf TÊM AdministratorAccess na política, mas não conseguem fazer nada de admin.
 
 Ficam de fora do lab e são cobertos só pelos testes offline: o ID.4 (criar usuário com senha de console
 seria um risco real) e o ID.8 (exigiria outra conta). O ID.1 e o ID.2 são da conta: não precisam de recurso.
 
-Depois de criar, o 99 assume o Boromir, o Pippin e o Legolas uma vez, para eles terem "último uso".
+Depois de criar, o 99 assume o Aragorn, o Pippin e o Gandalf uma vez, para eles terem "último uso".
 O Gollum fica parado. O IAM leva até umas 4 horas para mostrar o último uso: rode o 99 bem antes de gravar.
 (Com unused_days: 0 no config/controls/ID.6.yaml, quem ainda não aparece como usado também cai no ID.6.)
 
@@ -45,9 +45,9 @@ from scanner.checks import MANAGED_TAG_KEY, MANAGED_TAG_VALUE, QUARANTINE_TAG_KE
 
 STACK = "id-control-plane-lab"
 TEMPLATE = repo_path("lab_insecure", "identity-lab.yaml")
-LAB_ROLES = ("id-lab-boromir", "id-lab-gollum", "id-lab-pippin", "id-lab-legolas")
-LAB_USER = "id-lab-merry"
-WARM_UP = ("id-lab-boromir", "id-lab-pippin", "id-lab-legolas")  # o Gollum fica parado de propósito
+LAB_ROLES = ("id-lab-aragorn", "id-lab-gollum", "id-lab-pippin", "id-lab-gandalf")
+LAB_USER = "id-lab-frodo"
+WARM_UP = ("id-lab-aragorn", "id-lab-pippin", "id-lab-gandalf")  # o Gollum fica parado de propósito
 MODULE_BOUNDARY = "id-control-plane-boundary"
 MODULE_ANALYZER = "id-control-plane-analyzer"
 PASSWORD_STATE = os.path.join(DEFAULT_OUTPUTS, ".id-lab-password-policy.json")

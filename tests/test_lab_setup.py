@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import maskstate  # noqa: E402
 from botocore.exceptions import ClientError  # noqa: E402
-from fakes import ACCOUNT, BOROMIR, GOLLUM, LEGOLAS, PIPPIN, PROD_ROLE, World  # noqa: E402
+from fakes import ACCOUNT, ARAGORN, GOLLUM, GANDALF, PIPPIN, PROD_ROLE, World  # noqa: E402
 from recorder import Recorder  # noqa: E402
 from test_control_plane import DENY_ALL, MODULE_BOUNDARY, Runner  # noqa: E402
 
@@ -73,7 +73,7 @@ class LabSetup(unittest.TestCase):
             tpl = yaml.load(f, Loader=Loader)
         identities = {k: v for k, v in tpl["Resources"].items() if v["Type"] in ("AWS::IAM::Role", "AWS::IAM::User")}
         names = sorted(v["Properties"].get("RoleName") or v["Properties"].get("UserName") for v in identities.values())
-        self.assertEqual(names, sorted([BOROMIR, GOLLUM, PIPPIN, LEGOLAS, "id-lab-merry"]))
+        self.assertEqual(names, sorted([ARAGORN, GOLLUM, PIPPIN, GANDALF, "id-lab-frodo"]))
         for res in identities.values():
             props = res["Properties"]
             self.assertIn({"Key": "id-lab", "Value": "true"}, props["Tags"])
@@ -95,7 +95,7 @@ class LabSetup(unittest.TestCase):
         with open(lab.state, encoding="utf-8") as f:
             self.assertEqual(json.load(f)["policy"]["MinimumPasswordLength"], 8)
         assumed = [p["RoleArn"].rsplit("/", 1)[-1] for s, n, p in world.calls if n == "assume_role"]
-        self.assertEqual(assumed, [BOROMIR, PIPPIN, LEGOLAS])
+        self.assertEqual(assumed, [ARAGORN, PIPPIN, GANDALF])
         self.assertEqual(len(lab.warmed), 3)
 
     def test_second_create_keeps_the_original_password_policy(self):
@@ -135,7 +135,7 @@ class LabSetup(unittest.TestCase):
         lab.run("--yes", "--no-warm-up")
         Runner(world).cycle("apply")
         world.roles[PROD_ROLE]["boundary"] = MODULE_BOUNDARY      # alguém usou o boundary em produção
-        world.roles[BOROMIR]["tags"]["id-lab"] = "false"
+        world.roles[ARAGORN]["tags"]["id-lab"] = "false"
         lab.cfn.errors = {}
         lab.run("--destroy")
         self.assertIn(MODULE_BOUNDARY, world.policies)

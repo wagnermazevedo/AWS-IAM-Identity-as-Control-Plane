@@ -6,7 +6,7 @@ Description: >
 
 Resources:
   # Boundary do próprio laboratório: as identidades que JÁ nascem com limite (só o Pippin fica sem).
-  # Por isso o Boromir e o Legolas têm AdministratorAccess na política, mas só leem IAM de verdade.
+  # Por isso o Aragorn e o Gandalf têm AdministratorAccess na política, mas só leem IAM de verdade.
   LabBoundary:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -21,10 +21,10 @@ Resources:
             Resource: "*"
 
   # ID.3: "um anel para a todos governar". AdministratorAccess, assumível só pela própria conta.
-  Boromir:
+  Aragorn:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: id-lab-boromir
+      RoleName: id-lab-aragorn
       Description: "id-lab: admin so para resolver rapido (ID.3)"
       PermissionsBoundary: !Ref LabBoundary
       AssumeRolePolicyDocument:
@@ -90,11 +90,11 @@ Resources:
         - {Key: id-lab, Value: "true"}
         - {Key: Environment, Value: lab}
 
-  # EXCEPTION: o Legolas. Admin com justificativa e dono (com o boundary do lab, para não ser admin de verdade).
-  Legolas:
+  # EXCEPTION: o Gandalf. Admin com justificativa e dono (com o boundary do lab, para não ser admin de verdade).
+  Gandalf:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: id-lab-legolas
+      RoleName: id-lab-gandalf
       Description: "id-lab: break-glass com excecao documentada"
       PermissionsBoundary: !Ref LabBoundary
       AssumeRolePolicyDocument:
@@ -111,11 +111,11 @@ Resources:
         - {Key: id-exception, Value: "Break-glass revisado trimestralmente"}
         - {Key: exception-owner, Value: identity-team}
 
-  # ID.5: o Merry, com política anexada direto no usuário. Sem senha e sem chave.
-  Merry:
+  # ID.5: o Frodo, com política anexada direto no usuário. Sem senha e sem chave.
+  Frodo:
     Type: AWS::IAM::User
     Properties:
-      UserName: id-lab-merry
+      UserName: id-lab-frodo
       PermissionsBoundary: !Ref LabBoundary
       ManagedPolicyArns:
         - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
@@ -125,6 +125,6 @@ Resources:
 
 Outputs:
   Roles:
-    Value: id-lab-boromir, id-lab-gollum, id-lab-pippin, id-lab-legolas
+    Value: id-lab-aragorn, id-lab-gollum, id-lab-pippin, id-lab-gandalf
   User:
-    Value: id-lab-merry
+    Value: id-lab-frodo

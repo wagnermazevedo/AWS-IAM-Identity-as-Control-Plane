@@ -27,11 +27,11 @@ _BOTO = botocore.session.get_session()
 _REAL = {}
 
 LAB = {"id-lab": "true", "Environment": "lab"}
-BOROMIR, GOLLUM, PIPPIN, LEGOLAS = "id-lab-boromir", "id-lab-gollum", "id-lab-pippin", "id-lab-legolas"
+ARAGORN, GOLLUM, PIPPIN, GANDALF = "id-lab-aragorn", "id-lab-gollum", "id-lab-pippin", "id-lab-gandalf"
 SARUMAN = "id-lab-saruman"        # só nos testes: trust para conta externa sem ExternalId (ID.8) e fora da org (ID.9)
 ELROND = "id-lab-elrond"          # só nos testes: trust para conta da organização, com ExternalId (passa no ID.8 e no ID.9)
 EAGLES = "id-lab-eagles"          # só nos testes: trust do GitHub Actions sem "sub" (POL.4)
-MERRY, FRODO = "id-lab-merry", "id-lab-frodo"   # Frodo só nos testes: senha de console sem MFA (ID.4)
+FRODO, BILBO = "id-lab-frodo", "id-lab-bilbo"   # Bilbo só nos testes: senha de console sem MFA (ID.4)
 PROD_ROLE, PROD_USER = "prod-app-role", "prod-admin-alice"
 CT_ROLE = "AWSControlTowerExecution"
 SSO_INSTANCE = "arn:aws:sso:::instance/ssoins-1234567890abcdef"
@@ -447,14 +447,14 @@ class World:
         }
         # Cenário do laboratório: só o Gollum nunca foi usado (os outros o 99 "aquece").
         self.roles = {
-            BOROMIR: _role(last_used_days=0, tags=LAB, attached=[aws_policy("AdministratorAccess")], boundary=lab_boundary),
+            ARAGORN: _role(last_used_days=0, tags=LAB, attached=[aws_policy("AdministratorAccess")], boundary=lab_boundary),
             GOLLUM: _role(created_days=200, tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")], boundary=lab_boundary),
             PIPPIN: _role(last_used_days=0, tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")],
                           inline={"id-lab-pippin-curious": {"Version": "2012-10-17", "Statement": [
                               {"Effect": "Allow", "Action": ["iam:CreateUser", "iam:CreateAccessKey"],
                                "Resource": f"arn:aws:iam::{ACCOUNT}:user/id-lab-*"},
                               {"Sid": "AssumeAnything", "Effect": "Allow", "Action": "sts:AssumeRole", "Resource": "*"}]}}),
-            LEGOLAS: _role(last_used_days=0, tags={**LAB, "id-exception": "Break-glass revisado trimestralmente",
+            GANDALF: _role(last_used_days=0, tags={**LAB, "id-exception": "Break-glass revisado trimestralmente",
                                                    "exception-owner": "identity-team"},
                            attached=[aws_policy("AdministratorAccess")], boundary=lab_boundary),
             SARUMAN: _role(last_used_days=1, tags=LAB, boundary=lab_boundary, trust_doc=trust(f"arn:aws:iam::{OUTSIDER}:root")),
@@ -470,8 +470,8 @@ class World:
             "AWSServiceRoleForSupport": _role(created_days=400, path="/aws-service-role/support.amazonaws.com/"),
         }
         self.users = {
-            MERRY: _user(tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")]),
-            FRODO: _user(tags=LAB, console=True, groups=["id-lab-fellowship"]),
+            FRODO: _user(tags=LAB, attached=[aws_policy("job-function/ViewOnlyAccess")]),
+            BILBO: _user(tags=LAB, console=True, groups=["id-lab-fellowship"]),
             PROD_USER: _user(attached=[aws_policy("AdministratorAccess")], console=True),
         }
         self.groups = {"id-lab-fellowship": {"attached": [aws_policy("ReadOnlyAccess")], "inline": {}}}
