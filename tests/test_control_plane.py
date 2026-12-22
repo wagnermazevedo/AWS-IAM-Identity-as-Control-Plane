@@ -18,8 +18,8 @@ sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from fakes import (ACCOUNT, EAGLES, ELROND, BOROMIR, CT_ROLE, FRODO, GOLLUM, LEGOLAS, MERRY, PIPPIN, PROD_ROLE, PROD_USER,  # noqa: E402
-                   PS_ADMIN, PS_CT, SARUMAN, World)
+from fakes import (ACCOUNT, EAGLES, ELROND, ARAGORN, CT_ROLE, BILBO, GOLLUM, GANDALF, FRODO, PIPPIN, PROD_ROLE, PROD_USER,  # noqa: E402
+                   PS_ADMIN, PS_CT, SARUMAN, SAURON, World)
 from lib import policies  # noqa: E402
 from lib.io import load_yaml, write_yaml  # noqa: E402
 import maskstate  # noqa: E402
@@ -115,18 +115,18 @@ class FullCycle(unittest.TestCase):
         self.assertEqual(world.writes(), [])
         self.assertEqual(one(items, "ID.1")["status"], "FAIL")   # só existe o de acesso não utilizado
         self.assertEqual(one(items, "ID.2")["status"], "FAIL")
-        self.assertEqual(one(items, "ID.3", BOROMIR)["status"], "FAIL")
+        self.assertEqual(one(items, "ID.3", ARAGORN)["status"], "FAIL")
         self.assertEqual(one(items, "ID.3", PIPPIN)["status"], "PASS")
-        self.assertEqual(one(items, "ID.4", FRODO)["verified_state"]["reason"], "CONSOLE_WITHOUT_MFA")
-        self.assertEqual(one(items, "ID.4", MERRY)["status"], "PASS")
-        self.assertEqual(one(items, "ID.5", MERRY)["status"], "FAIL")
-        self.assertEqual(one(items, "ID.5", FRODO)["status"], "PASS")   # o Frodo recebe pelo grupo
+        self.assertEqual(one(items, "ID.4", BILBO)["verified_state"]["reason"], "CONSOLE_WITHOUT_MFA")
+        self.assertEqual(one(items, "ID.4", FRODO)["status"], "PASS")
+        self.assertEqual(one(items, "ID.5", FRODO)["status"], "FAIL")
+        self.assertEqual(one(items, "ID.5", BILBO)["status"], "PASS")   # o Bilbo recebe pelo grupo
         self.assertEqual(one(items, "ID.6", GOLLUM)["verified_state"]["reason"], "NEVER_USED")
-        self.assertEqual(one(items, "ID.6", BOROMIR)["status"], "PASS")
+        self.assertEqual(one(items, "ID.6", ARAGORN)["status"], "PASS")
         self.assertEqual(one(items, "ID.7", PIPPIN)["status"], "FAIL")
-        self.assertEqual(one(items, "ID.7", BOROMIR)["status"], "PASS")
+        self.assertEqual(one(items, "ID.7", ARAGORN)["status"], "PASS")
         self.assertEqual(one(items, "ID.8", SARUMAN)["verified_state"]["reason"], "EXTERNAL_WITHOUT_EXTERNAL_ID")
-        self.assertEqual(one(items, "ID.8", BOROMIR)["status"], "PASS")
+        self.assertEqual(one(items, "ID.8", ARAGORN)["status"], "PASS")
 
     def test_production_and_aws_managed_identities_are_out_of_scope(self):
         world = World()
@@ -171,20 +171,20 @@ class FullCycle(unittest.TestCase):
         self.assertEqual(one(items, "ID.2")["decision"]["type"], "AUTO")
         self.assertEqual(one(items, "ID.6", GOLLUM)["decision"]["type"], "AUTO")
         self.assertEqual(one(items, "ID.7", PIPPIN)["decision"]["type"], "AUTO")
-        for control, name in (("ID.3", BOROMIR), ("ID.4", FRODO), ("ID.5", MERRY), ("ID.8", SARUMAN)):
+        for control, name in (("ID.3", ARAGORN), ("ID.4", BILBO), ("ID.5", FRODO), ("ID.8", SARUMAN)):
             self.assertEqual(one(items, control, name)["decision"]["type"], "MANUAL", control)
-        legolas = one(items, "ID.3", LEGOLAS)
-        self.assertEqual(legolas["decision"]["type"], "EXCEPTION")
-        self.assertIn("identity-team", legolas["decision"]["reason"])
+        gandalf = one(items, "ID.3", GANDALF)
+        self.assertEqual(gandalf["decision"]["type"], "EXCEPTION")
+        self.assertIn("identity-team", gandalf["decision"]["reason"])
         self.assertEqual(one(items, "ID.7", PIPPIN)["expected_state"]["boundary"], "id-control-plane-boundary")
         self.assertEqual(items[0]["decision"]["type"], "AUTO")   # AUTO primeiro
 
     def test_exception_without_owner_goes_manual(self):
         world = World()
-        del world.roles[LEGOLAS]["tags"]["exception-owner"]
+        del world.roles[GANDALF]["tags"]["exception-owner"]
         runner = Runner(world)
         _, plan = runner.plan(runner.scan()[0])
-        self.assertEqual(one(plan["spec"]["items"], "ID.3", LEGOLAS)["decision"]["type"], "MANUAL")
+        self.assertEqual(one(plan["spec"]["items"], "ID.3", GANDALF)["decision"]["type"], "MANUAL")
 
     def test_dry_run_changes_nothing(self):
         world = World()
@@ -212,10 +212,10 @@ class FullCycle(unittest.TestCase):
         self.assertEqual(world.password_policy["MinimumPasswordLength"], 14)
         self.assertTrue(any(a["name"] == "id-control-plane-analyzer" and a["type"] == "ACCOUNT" for a in world.analyzers))
         # O que nunca muda: admin, usuários, trust policy, produção, exceção
-        self.assertIn("arn:aws:iam::aws:policy/AdministratorAccess", world.roles[BOROMIR]["attached"])
+        self.assertIn("arn:aws:iam::aws:policy/AdministratorAccess", world.roles[ARAGORN]["attached"])
         self.assertNotIn(DENY_ALL, world.roles[PROD_ROLE]["attached"])
         self.assertIsNone(world.roles[PROD_ROLE]["boundary"])
-        self.assertNotIn(DENY_ALL, world.roles[LEGOLAS]["attached"])
+        self.assertNotIn(DENY_ALL, world.roles[GANDALF]["attached"])
         self.assertFalse([n for s, n, p in world.calls if n.startswith("delete_")])
         # Rescan: tudo que era AUTO agora passa
         _, scan = runner.scan()
@@ -230,12 +230,12 @@ class FullCycle(unittest.TestCase):
     def test_unused_days_zero_catches_every_never_used_lab_role(self):
         world = World()
         world.roles[PIPPIN]["last_used"] = None
-        world.roles[PIPPIN]["created"] = world.roles[BOROMIR]["created"]
+        world.roles[PIPPIN]["created"] = world.roles[ARAGORN]["created"]
         runner = Runner(world, rules=rules_with(tempfile.mkdtemp(), **{"ID.6": {"unused_days": 0}}))
         _, scan = runner.scan()
         items = scan["spec"]["items"]
         self.assertEqual(one(items, "ID.6", PIPPIN)["status"], "FAIL")
-        self.assertEqual(one(items, "ID.6", BOROMIR)["status"], "PASS")   # usada hoje: precisa de 1 dia parada
+        self.assertEqual(one(items, "ID.6", ARAGORN)["status"], "PASS")   # usada hoje: precisa de 1 dia parada
 
     def test_password_policy_never_gets_weaker(self):
         world = World()
@@ -287,7 +287,22 @@ class FullCycle(unittest.TestCase):
         self.assertIn("outra conta", str(runner._run("02_iam_remediate.py", "--region", "us-east-1", "--yaml", plan_path)))
         self.assertNotEqual(runner._run("02_iam_remediate.py", "--region", "sa-east-1", "--yaml", plan_path), 0)
 
-    def test_boundary_check_script_shows_gandalf(self):
+    def test_lab_use_cases_and_trust_chain(self):
+        from fakes import DENETHOR, EOWYN, GALADRIEL, GIMLI, GRIMA, ISILDUR, RADAGAST, SHELOB, THEODEN
+        _, scan = Runner(World()).scan()
+        items = scan["spec"]["items"]
+        fails = lambda control: sorted(i["resource"]["name"] for i in find(items, control)  # noqa: E731
+                                       if i["status"] == "FAIL" and (i["resource"] or {}).get("name", "").startswith("id-lab-"))
+        self.assertEqual(fails("ID.3"), sorted([ARAGORN, ISILDUR, DENETHOR, GANDALF, GALADRIEL]))
+        self.assertEqual(fails("ID.5"), sorted([FRODO, GIMLI, EOWYN]))
+        self.assertEqual(fails("ID.6"), sorted([GOLLUM, SHELOB, RADAGAST]))
+        self.assertEqual(fails("ID.7"), sorted([PIPPIN, SARUMAN, GRIMA, THEODEN]))
+        self.assertIn(SARUMAN, fails("ID.8"))
+        self.assertNotIn(SARUMAN, fails("ID.9"))   # o aliado é da própria organização
+        for link in (GRIMA, THEODEN, DENETHOR):    # trust na própria conta ou num elo da cadeia: o ID.8 não vê
+            self.assertEqual(one(items, "ID.8", link)["status"], "PASS")
+
+    def test_boundary_check_script_shows_the_bridge(self):
         world = World()
         runner = Runner(world)
         runner._run("03_iam_boundary_check.py", "--region", "us-east-1", "--role", PIPPIN)
@@ -370,20 +385,20 @@ class TrustAndGuardrails(unittest.TestCase):
     def test_trust_outside_org(self):
         _, scan = Runner(World()).scan()
         items = scan["spec"]["items"]
-        self.assertEqual(one(items, "ID.9", SARUMAN)["verified_state"]["reason"], "TRUSTS_OUTSIDE_ORG")
+        self.assertEqual(one(items, "ID.9", SAURON)["verified_state"]["reason"], "TRUSTS_OUTSIDE_ORG")
         self.assertEqual(one(items, "ID.9", ELROND)["status"], "PASS")   # parceiro dentro da organização
-        self.assertEqual(one(items, "ID.9", BOROMIR)["status"], "PASS")
+        self.assertEqual(one(items, "ID.9", ARAGORN)["status"], "PASS")
 
     def test_trusted_accounts_param_and_unknown_org(self):
         from fakes import OUTSIDER
         tmp = tempfile.mkdtemp()
         runner = Runner(World(), rules=rules_with(tmp, **{"ID.9": {"trusted_accounts": [OUTSIDER]}}))
         _, scan = runner.scan()
-        self.assertEqual(one(scan["spec"]["items"], "ID.9", SARUMAN)["status"], "PASS")
+        self.assertEqual(one(scan["spec"]["items"], "ID.9", SAURON)["status"], "PASS")
         world = World()
         world.org_visible = False
         _, scan = Runner(world).scan()
-        saruman = one(scan["spec"]["items"], "ID.9", SARUMAN)
+        saruman = one(scan["spec"]["items"], "ID.9", SAURON)
         self.assertEqual(saruman["verified_state"]["reason"], "ORG_ACCOUNTS_UNKNOWN")
         self.assertNotEqual(saruman["status"], "ERROR")
 
@@ -444,7 +459,7 @@ class PolicyRules(unittest.TestCase):
         scan_path, scan = runner.scan()
         items = scan["spec"]["items"]
         self.assertEqual(one(items, "POL.1", PIPPIN)["verified_state"]["reason"], "POLICY_RULE_MATCHED")
-        self.assertEqual(one(items, "POL.1", BOROMIR)["status"], "PASS")   # admin total já é o ID.3
+        self.assertEqual(one(items, "POL.1", ARAGORN)["status"], "PASS")   # admin total já é o ID.3
         self.assertEqual(one(items, "POL.4", EAGLES)["status"], "FAIL")
         self.assertEqual(one(items, "POL.4", ELROND)["status"], "PASS")
         _, plan = runner.plan(scan_path)

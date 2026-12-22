@@ -97,17 +97,21 @@ python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/99_iam_lab_setup.py --region
 
 Escribe `LAB` para confirmar. El script 99 guarda la política de contraseñas actual de la cuenta (para que el `--destroy` la restaure) y crea el stack `id-control-plane-lab` (`lab_insecure/identity-lab.yaml`):
 
-| Identidad | El problema | Control |
-|---|---|---|
-| Role `id-lab-boromir` | `AdministratorAccess` "solo para resolver rápido" | ID.3 |
-| Usuario `id-lab-merry` | Política administrada adjunta directamente al usuario | ID.5 |
-| Role `id-lab-gollum` | Nadie la usa | ID.6 |
-| Role `id-lab-pippin` | Sin permissions boundary, con una política curiosa (`iam:CreateUser` y `sts:AssumeRole` en `*`) | ID.7 y POL.1 |
-| Role `id-lab-legolas` | `AdministratorAccess` con `id-exception` y `exception-owner=identity-team` | EXCEPTION |
+El lab se cuenta en **casos de uso**, del más simple hasta la cadena de trust, con varias identidades por caso:
 
-Para que el lab no se vuelva un riesgo real, todas las identidades menos Pippin nacen con el boundary `id-lab-boundary`, que solo deja leer IAM.
+| Caso de uso | Identidades | El problema | Control |
+|---|---|---|---|
+| 1. Quién tiene el anillo | Roles `id-lab-aragorn`, `id-lab-isildur` e `id-lab-denethor` | `AdministratorAccess` "solo para resolver rápido" | ID.3 |
+| 2. La excepción con dueño | Roles `id-lab-gandalf` e `id-lab-galadriel` | `AdministratorAccess` con `id-exception` y `exception-owner` | EXCEPTION |
+| 3. La Comunidad, pero no | Usuarios `id-lab-frodo`, `id-lab-gimli` e `id-lab-eowyn` | Política administrada adjunta directamente al usuario | ID.5 |
+| 4. Mi tesoro | Roles `id-lab-gollum`, `id-lab-shelob` e `id-lab-radagast` | Nadie las usa | ID.6 |
+| 5. El curioso sin límite | Role `id-lab-pippin` | Sin permissions boundary, con `iam:CreateUser` y `sts:AssumeRole` en `*` | ID.7 y POL.1 |
+| 6. El aliado que traicionó | Role `id-lab-saruman` | Trust policy en otra cuenta sin `sts:ExternalId` | ID.8 |
+| 7. La cadena de trust | `id-lab-saruman` → `id-lab-grima` → `id-lab-theoden` → `id-lab-denethor` | Cada eslabón parece inofensivo, pero la cadena termina en el admin | ID.8, ID.7, ID.6, ID.3 y POL.1 |
 
-Después de crearlas, el 99 asume a Boromir, Pippin y Legolas una vez, para que tengan "último uso". Gollum se queda quieto. IAM puede tardar algunas horas en mostrar el último uso, así que **ejecuta el 99 con bastante anticipación** antes de grabar o de probar el ID.6. Para solo ver el estado, sin cambiar nada, usa `--list`.
+Para que el lab no se vuelva un riesgo real, todo admin nace con el boundary `id-lab-boundary`, que solo deja leer IAM. Quien nace sin boundary (Pippin, Saruman, Gríma y Théoden) solo tiene `ViewOnlyAccess` y, en la cadena, el `sts:AssumeRole` del siguiente eslabón. Ningún usuario tiene contraseña ni clave. Saruman confía en la **cuenta de administración de tu organización**, que el 99 descubre solo (nunca queda guardada en el repositorio); para usar otra cuenta tuya de la organización, agrega `--saruman-account <cuenta>`. El diagrama de la cadena está en la sección en portugués del README.
+
+Después de crearlas, el 99 usa una vez cada role que debe pasar el ID.6 (Aragorn, Isildur, Pippin, Gandalf y Galadriel) y recorre la cadena completa, de Saruman a Denethor. Gollum, Shelob y Radagast se quedan quietos. IAM puede tardar algunas horas en mostrar el último uso, así que **ejecuta el 99 con bastante anticipación** antes de grabar o de probar el ID.6. Para solo ver el estado, sin cambiar nada, usa `--list`.
 
 **3. Scan**
 
@@ -116,7 +120,7 @@ cd ~
 python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/00_iam_scan.py --region us-east-1
 ```
 
-Con el valor por defecto de 90 días, el Gollum recién creado todavía no cuenta como olvidado. Para ver el ID.6 de inmediato, cambia `unused_days` a `0` en `config/controls/ID.6.yaml`. **Después, vuelve a 90.**
+Con el valor por defecto de 90 días, las roles recién creadas del caso de uso 4 todavía no cuentan como olvidadas. Para ver el ID.6 de inmediato, cambia `unused_days` a `0` en `config/controls/ID.6.yaml`. **Después, vuelve a 90.**
 
 **4. Plan**
 
@@ -135,7 +139,7 @@ python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/02_iam_remediate.py --region
 python3 ~/AWS-IAM-Identity-as-Control-Plane/scripts/02_iam_remediate.py --region us-east-1 --mode apply
 ```
 
-En el apply: se crea el analyzer, la política de contraseñas queda fuerte, Gollum entra en cuarentena y Pippin recibe el boundary. Todo `VERIFIED`. Boromir, Merry y Legolas quedan como `MANUAL` y `EXCEPTION`, con el motivo.
+En el apply: se crea el analyzer, la política de contraseñas queda fuerte, Gollum, Shelob y Radagast entran en cuarentena y Pippin, Saruman, Gríma y Théoden reciben el boundary. Todo `VERIFIED`. Los admins, los usuarios con política directa y Saruman quedan como `MANUAL`, con el motivo, y Gandalf y Galadriel como `EXCEPTION`.
 
 **6. "¡No pasarás!" (script 03, solo lectura)**
 

@@ -37,16 +37,16 @@
 <g font-size="12.5" fill="#374151">
 <rect x="56" y="438" width="320" height="196" rx="10" fill="#fff" stroke="#d18a14" stroke-width="1.4"/>
 <text x="70" y="462" font-size="14" font-weight="700" fill="#6b4405">Quem tem o anel?</text>
-<text x="70" y="486">ID.3 · id-lab-boromir: AdministratorAccess</text>
+<text x="70" y="486">ID.3 · aragorn, isildur, denethor: admin</text>
 <text x="70" y="506">ID.3 · permission sets (só leitura;</text>
 <text x="70" y="524">os do Control Tower só reportados)</text>
-<text x="70" y="548">ID.5 · id-lab-merry: política direto</text>
-<text x="70" y="572">EXCEPTION · id-lab-legolas</text>
+<text x="70" y="548">ID.5 · frodo, gimli, eowyn: política direto</text>
+<text x="70" y="572">EXCEPTION · gandalf, galadriel</text>
 <text x="70" y="590">(id-exception + exception-owner)</text>
 <text x="70" y="618" fill="#6b7280">MANUAL: tirar privilégio é com o dono</text>
 <rect x="390" y="438" width="300" height="196" rx="10" fill="#fff" stroke="#7b5cd6" stroke-width="1.4"/>
 <text x="404" y="462" font-size="14" font-weight="700" fill="#3d2a7a">Quem ainda usa?</text>
-<text x="404" y="486">ID.6 · id-lab-gollum: sem uso</text>
+<text x="404" y="486">ID.6 · gollum, shelob, radagast: sem uso</text>
 <text x="404" y="510">AUTO: quarentena reversível</text>
 <text x="404" y="528">AWSDenyAll + tag quarantined-by</text>
 <text x="404" y="556">unused_days: 90 (0 só na gravação)</text>
@@ -56,9 +56,9 @@
 <text x="718" y="486">ID.1 · Access Analyzer (AUTO, gratuito)</text>
 <text x="718" y="506">ID.2 · senha forte (AUTO, nunca afrouxa)</text>
 <text x="718" y="526">ID.4 · console sem MFA (MANUAL)</text>
-<text x="718" y="546">ID.7 · id-lab-pippin sem boundary</text>
+<text x="718" y="546">ID.7 · pippin e a cadeia sem boundary</text>
 <text x="718" y="564">      (AUTO: id-control-plane-boundary)</text>
-<text x="718" y="584">ID.8 · trust aberta · ID.9 · fora da org</text>
+<text x="718" y="584">ID.8 · saruman · ID.9 · fora da org</text>
 <text x="718" y="602">ID.10–12 · Analyzer, Config, Control Tower</text>
 <text x="718" y="620" fill="#6b7280">policies/*.yaml relido a cada scan</text>
 </g>

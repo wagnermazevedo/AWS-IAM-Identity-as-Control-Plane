@@ -3,8 +3,9 @@
 ```text
  99_iam_lab_setup.py ──► guarda a política de senha atual (outputs/.id-lab-password-policy.json)
                     └──► stack id-control-plane-lab (tudo com a tag id-lab=true)
-                              │   roles id-lab-boromir, -gollum, -pippin, -legolas e o usuário id-lab-merry
-                              │   e "aquece" Boromir, Pippin e Legolas (o Gollum fica parado)
+                              │   7 casos de uso: 12 roles e 3 usuários id-lab-* (ID.3, ID.5, ID.6, ID.7, ID.8, EXCEPTION)
+                              │   e a cadeia de trust saruman -> grima -> theoden -> denethor
+                              │   "aquece" quem deve passar no ID.6 e percorre a cadeia (Gollum, Shelob e Radagast ficam parados)
                               ▼
  00_iam_scan.py ── IAM, Access Analyzer, Identity Center, Organizations, Config e Control Tower (só leitura)
               ├──► scanner/inventory.py  (lista usuários, roles e permission sets com as tags; separa o escopo)

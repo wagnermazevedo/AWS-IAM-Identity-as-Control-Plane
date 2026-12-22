@@ -299,7 +299,7 @@ def check_unused_role(clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Resu
 
 
 def check_boundary(clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Result:
-    """ID.7: Gandalf na ponte. Role sem permissions boundary pode crescer até onde a política deixar."""
+    """ID.7: a ponte do "você não vai passar". Role sem permissions boundary pode crescer até onde a política deixar."""
     meta = role_meta(clients, res)
     if protected_role(res["name"]):
         return NOT_APPLICABLE, {"reason": "PROTECTED_ROLE"}
