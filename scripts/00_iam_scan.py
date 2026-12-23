@@ -20,7 +20,7 @@ import _bootstrap  # noqa: F401
 
 from lib import API_VERSION, mask
 from lib.aws import SERVICES, client, session
-from lib.io import DEFAULT_OUTPUTS, markdown_table, new_run_dir, repo_path, utc_timestamp, write_csv, write_json, write_text, write_yaml
+from lib.io import DEFAULT_OUTPUTS, markdown_table, new_run_dir, print_table_header, repo_path, utc_timestamp, write_csv, write_json, write_text, write_yaml
 from lib.rules import RulesError, load_rules
 from lib.scope import LAB_PREFIXES, learn_resource_names, partition
 from scanner.checks import evaluate
@@ -114,10 +114,13 @@ def main():
     print(f" Escopo: {who} · fora do escopo: {ignored}")
     for status in ("FAIL", "PASS", "ERROR", "NOT_APPLICABLE"):
         print(f" - {status:<15}: {counts.get(status, 0)}")
+    if any(row["status"] != "PASS" for row in rows):
+        print()
+        print_table_header(f"{'CONTROLE':<9}", f"{'STATUS':<16}", f"{'RECURSO':<35}", "MOTIVO")
     for row in rows:
         if row["status"] != "PASS":
             note = f" (exceção: {row['exception_owner']})" if row["exception_owner"] else ""
-            print(f"   {row['control']:<5} {row['status']:<15} {row['resource_name'] or '-':<34} {row['reason'] or row['detail']}{note}")
+            print(f"   {row['control']:<8} {row['status']:<15} {row['resource_name'] or '-':<34} {row['reason'] or row['detail']}{note}")
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ from typing import Any, Dict, Tuple
 import _bootstrap  # noqa: F401
 
 from lib import API_VERSION, mask
-from lib.io import DEFAULT_OUTPUTS, DEFAULT_PLAN, latest_file, load_yaml, repo_path, write_yaml
+from lib.io import DEFAULT_OUTPUTS, DEFAULT_PLAN, latest_file, load_yaml, print_table_header, repo_path, write_yaml
 from lib.rules import RulesError, load_rules
 from lib.scope import LAB_PREFIXES, learn_resource_names
 from scanner.checks import expected_state
@@ -122,6 +122,7 @@ def main():
     for key in ("AUTO", "MANUAL", "EXCEPTION", "NO_ACTION"):
         print(f" - {key:<10}: {counts[key]}")
     print("\n Preview do impacto (estado atual -> esperado):")
+    print_table_header(f"{'CONTROLE':<9}", f"{'DECISÃO':<11}", f"{'RECURSO':<35}", "ATUAL -> ESPERADO")
     for item in items:
         decision = item["decision"]["type"]
         if decision == "NO_ACTION":
@@ -129,7 +130,7 @@ def main():
         resource = item.get("resource") or {}
         current = (item.get("verified_state") or {}).get("reason") or item.get("status")
         target = item["expected_state"]["description"] if decision == "AUTO" else decision.lower()
-        print(f"   {item['control']:<5} {decision:<10} {resource.get('name') or resource.get('id') or '-':<34} {current} -> {target}")
+        print(f"   {item['control']:<8} {decision:<10} {resource.get('name') or resource.get('id') or '-':<34} {current} -> {target}")
 
 
 if __name__ == "__main__":
