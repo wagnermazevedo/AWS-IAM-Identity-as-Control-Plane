@@ -16,7 +16,7 @@ import _bootstrap  # noqa: F401
 
 from lib import API_VERSION, mask
 from lib.aws import SERVICES, client, session
-from lib.io import DEFAULT_OUTPUTS, DEFAULT_PLAN, load_yaml, markdown_table, new_run_dir, utc_timestamp, write_csv, write_json, write_text
+from lib.io import DEFAULT_OUTPUTS, DEFAULT_PLAN, load_yaml, markdown_table, new_run_dir, print_table_header, utc_timestamp, write_csv, write_json, write_text
 from lib.scope import LAB_PREFIXES, learn_resource_names, partition
 from remediate import REGISTRY
 from remediate.engine import execute
@@ -110,8 +110,11 @@ def main():
     print(f"[OK] Remediação de IAM & Identity finalizada ({args.mode.upper()}): {out_dir}")
     for key, value in summary.items():
         print(f" - {key:<10}: {value}")
+    if visible:
+        print()
+        print_table_header(f"{'CONTROLE':<9}", f"{'DECISÃO':<11}", f"{'RECURSO':<35}", "RECOMENDAÇÃO")
     for r in visible:
-        print(f"   {r['control']:<5} {r['decision']:<10} {str(r['resource']):<34} {r['message']}")
+        print(f"   {r['control']:<8} {r['decision']:<10} {str(r['resource']):<34} {r['message']}")
     if summary["failed"]:
         raise SystemExit(2)
 

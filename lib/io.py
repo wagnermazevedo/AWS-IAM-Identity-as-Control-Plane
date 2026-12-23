@@ -92,3 +92,24 @@ def markdown_table(rows: List[Dict[str, Any]], fields: List[str]) -> str:
             cells = [mask.mask_text(c) for c in cells]
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
+
+
+def print_table_header(*columns: str) -> None:
+    """Imprime o cabeçalho das colunas da tabela que sai na tela.
+
+    No terminal, vai junto com o resto (stdout). Quando a saída passa por um
+    pipe (ex.: `| grep id-lab-gollum`), o cabeçalho vai para o stderr, que não
+    passa pelo grep: assim ele continua aparecendo em cima das linhas filtradas.
+    """
+    import sys
+    import time
+
+    line = "   " + "".join(columns)
+    rule = "   " + "-" * (len(line) - 3)
+    if sys.stdout.isatty():
+        print(line)
+        print(rule)
+        return
+    sys.stdout.flush()
+    time.sleep(0.2)  # deixa o grep mostrar o que já chegou antes do cabeçalho
+    print(line + "\n" + rule, file=sys.stderr, flush=True)
